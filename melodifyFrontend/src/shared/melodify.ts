@@ -20,6 +20,26 @@ export type LibrarySnapshot = {
   tracks: MusicTrack[]
 }
 
+export type TrashLibraryTrackResult =
+  | { canceled: true }
+  | { canceled: false; snapshot: LibrarySnapshot; removedVideoId?: string }
+
+export type ListeningEvent = {
+  id: string
+  videoUrl: string
+  playedAt: string
+}
+
+export type ListeningHistorySnapshot = {
+  total: number
+  recent: ListeningEvent[]
+}
+
+export type ListeningAccount = {
+  projectUrl: string
+  userId: string
+}
+
 export type SearchResult = {
   id: string
   title: string

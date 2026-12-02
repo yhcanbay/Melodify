@@ -1,8 +1,13 @@
 "use strict";
 const electron = require("electron");
 electron.contextBridge.exposeInMainWorld("melodifyApi", {
+  loadListeningHistory: () => electron.ipcRenderer.invoke("listening:load"),
+  recordListeningEvent: (videoUrl, account) => electron.ipcRenderer.invoke("listening:record", videoUrl, account),
+  getPendingListeningEvents: (account) => electron.ipcRenderer.invoke("listening:pending", account),
+  markListeningEventsSynced: (account, ids) => electron.ipcRenderer.invoke("listening:mark-synced", account, ids),
   pickLibrary: () => electron.ipcRenderer.invoke("library:pick-folder"),
   loadLastLibrary: () => electron.ipcRenderer.invoke("library:load-last"),
+  trashLibraryTrack: (filePath, syncToCloud) => electron.ipcRenderer.invoke("library:trash-track", filePath, syncToCloud),
   loadLastDownloadFolder: () => electron.ipcRenderer.invoke("library:load-last-download-folder"),
   pickDownloadFolder: () => electron.ipcRenderer.invoke("library:pick-download-folder"),
   searchTracks: (request) => electron.ipcRenderer.invoke("yt-dlp:search", request),

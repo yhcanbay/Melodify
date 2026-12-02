@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { constants, Dirent, promises as fs } from 'node:fs'
@@ -7,6 +7,7 @@ import { parseFile, selectCover } from 'music-metadata'
 import { getFfmpegArgs, getNodeRuntimeArg, getYtDlpPath } from './tools'
 import { attachTaskbarMediaControls } from './taskbar'
 import { getLegacyYouTubeId, getWebpageUrl, getYouTubeId, readTrackTags, writeDownloadSourceTags } from './trackMetadata'
+import { ListeningHistory } from './listeningHistory'
 import type {
   DownloadRequest,
   DownloadResult,
@@ -17,6 +18,7 @@ import type {
   ImportProgress,
   ImportResult,
   LibrarySnapshot,
+  ListeningAccount,
   MediaControlState,
   MusicTrack,
   PickFolderResult,
@@ -26,6 +28,7 @@ import type {
   SearchRequest,
   SearchResult,
   TrackPayload,
+  TrashLibraryTrackResult,
   YtDlpUpdateResult,
 } from '../src/shared/melodify'
 
@@ -280,7 +283,11 @@ async function collectMusicFiles(rootFolder: string): Promise<MusicTrack[]> {
       }
 
       const extension = path.extname(entry.name)
-      const fileStat = await fs.stat(absolutePath)
+      const fileStat = await fs.stat(absolutePath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (!fileStat?.isFile()) continue
       const { title, webpageUrl, ...tags } = await readTrackTags(absolutePath)
       const legacyYouTubeId = webpageUrl ? undefined : getLegacyYouTubeId(entry.name)
 
@@ -315,6 +322,46 @@ async function buildLibrarySnapshot(folderPath: string): Promise<LibrarySnapshot
     folderPath,
     tracks: await collectMusicFiles(folderPath),
   }
+}
+
+async function trashLibraryTrack(filePath: unknown, syncToCloud: boolean): Promise<TrashLibraryTrackResult> {
+  const { lastLibraryFolder } = await readState()
+  if (!lastLibraryFolder || typeof filePath !== 'string' || !path.isAbsolute(filePath)) {
+    throw new Error('Silinecek kitaplık parçası bulunamadı.')
+  }
+
+  const snapshot = await buildLibrarySnapshot(lastLibraryFolder)
+  const track = snapshot.tracks.find((entry) => entry.filePath === filePath)
+  if (!track) throw new Error('Dosya seçili kitaplıkta bulunamadı.')
+
+  const tracks = snapshot.tracks.filter((entry) => entry.filePath !== filePath)
+  const removedVideoId = syncToCloud && track.youtubeId && !tracks.some((entry) => entry.youtubeId === track.youtubeId)
+    ? track.youtubeId
+    : undefined
+  const root = await fs.realpath(lastLibraryFolder)
+  const target = path.join(root, path.relative(lastLibraryFolder, track.filePath))
+  const original = await fs.lstat(target)
+
+  const confirmation = await dialog.showMessageBox({
+    type: 'warning',
+    title: 'Parçayı sil',
+    message: `“${track.fileName}” çöp kutusuna taşınsın mı?`,
+    detail: removedVideoId ? 'Parçanın bulut kitaplığındaki kaydı da kaldırılacak.' : track.filePath,
+    buttons: ['Vazgeç', 'Çöp kutusuna taşı'],
+    cancelId: 0,
+    defaultId: 0,
+  })
+  if (confirmation.response !== 1) return { canceled: true }
+
+  const current = await fs.lstat(target)
+  if (!current.isFile() || current.dev !== original.dev || current.ino !== original.ino ||
+      current.mtimeMs !== original.mtimeMs || current.mtimeMs !== track.modifiedTimeMs ||
+      await fs.realpath(target) !== target || (await readState()).lastLibraryFolder !== lastLibraryFolder) {
+    throw new Error('Dosya veya kitaplık değişti. Kitaplığı yenileyip tekrar dene.')
+  }
+
+  await shell.trashItem(target)
+  return { canceled: false, snapshot: { ...snapshot, tracks }, removedVideoId }
 }
 
 async function loadLastLibrarySnapshot(): Promise<LibrarySnapshot | null> {
@@ -1155,8 +1202,21 @@ app.on('second-instance', () => {
 })
 
 function registerIpcHandlers() {
+  const listeningHistory = new ListeningHistory(path.join(app.getPath('userData'), 'melodify-listening-history.json'))
+  ipcMain.handle('listening:load', () => listeningHistory.load())
+  ipcMain.handle('listening:record', (_event, videoUrl: string, account?: ListeningAccount) =>
+    listeningHistory.record(videoUrl, account),
+  )
+  ipcMain.handle('listening:pending', (_event, account: ListeningAccount) => listeningHistory.pending(account))
+  ipcMain.handle('listening:mark-synced', (_event, account: ListeningAccount, ids: string[]) =>
+    listeningHistory.markSynced(account, ids),
+  )
   ipcMain.handle('library:pick-folder', async () => pickMusicFolder())
   ipcMain.handle('library:load-last', async () => loadLastLibrarySnapshot())
+  ipcMain.handle('library:trash-track', (event, filePath: unknown, syncToCloud: unknown) => {
+    if (!win || event.sender !== win.webContents) throw new Error('Geçersiz kitaplık isteği.')
+    return trashLibraryTrack(filePath, syncToCloud === true)
+  })
   ipcMain.handle('library:load-last-download-folder', async () => loadLastDownloadFolder())
   ipcMain.handle('library:pick-download-folder', async () => pickDownloadFolder())
   ipcMain.handle('library:load-track-payload', async (_event, filePath: string) => loadTrackPayload(filePath))

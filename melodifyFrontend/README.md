@@ -69,3 +69,25 @@ Geliştirme, portable ve kurulu sürüm Windows görev çubuğunda ayrı gruplar
 Windows görev çubuğunda Melodify'ın üzerine gelerek küçük pencere önizlemesindeki önceki parça, oynat/duraklat ve sonraki parça düğmelerini kullanabilirsiniz. Bu kontroller uygulama küçültülmüşken de çalışır; parça seçilmemişse pasif görünür.
 
 Görev çubuğu değişikliklerini Windows'ta `npm run build:app` ardından `npm run check:taskbar` ile doğrulayın. Bu kontrol ayrı bir geçici profil kullanır; gerçek Windows TaskbarButtonCreated bildirimi gelmeden hiçbir thumbnail API çağrısı yapılmadığını, tıklama bildiriminin gerçek oynatıcıyı kontrol ettiğini ve gizle/göster sonrasında düğmelerin yeniden kurulduğunu sınar. Fareyle açılan küçük pencere önizlemesindeki görünürlüğü ayrıca elle kontrol edin.
+
+## Dinleme geçmişi ve Supabase
+
+Masaüstü uygulaması YouTube bağlantılı bir parça çalmaya başladığında video URL'sini ve dinleme zamanını `melodify-listening-history.json` dosyasına yazar. `Dinleme geçmişi` sekmesi bu cihazdaki son 50 kaydı gösterir. Supabase yapılandırması isteğe bağlıdır.
+
+1. [Supabase Dashboard](https://supabase.com/dashboard) üzerinden bir Free proje aç. Projenin **SQL Editor** bölümünde [dinleme geçmişi şemasını](supabase/migrations/20261202000000_listening_events.sql) çalıştır.
+2. **Authentication → Users** bölümünde **Add user** menüsünden e-posta ve parolayla bir kullanıcı oluştur. Bu kullanıcıyı e-postası onaylanmış olarak işaretle. [Supabase kullanıcı yönetimi](https://supabase.com/docs/guides/auth/users)
+3. Proje adresini **Integrations → Data API**, `sb_publishable_` ile başlayan anahtarı **Settings → API Keys** bölümünden al. [Supabase Data API](https://supabase.com/docs/guides/api) · [Supabase API anahtarları](https://supabase.com/docs/guides/getting-started/api-keys)
+4. [Örnek ayar dosyasını](.env.example) `melodifyFrontend/.env.local` adıyla kopyala ve iki değeri doldur. Melodify'ı `npm run dev` ile yeniden başlat. Windows paketinde kullanmak için aynı ayarlarla paketi yeniden derle.
+5. Melodify'da **Dinleme geçmişi → Giriş yap ve eşitle** üzerinden oluşturduğun hesapla giriş yap. Bir parça çaldıktan sonra Supabase **Table Editor → listening_events** bölümünde `video_url` ve `played_at` alanlarını doğrula.
+
+Eşitleme, bu cihazda henüz bir hesaba bağlanmamış kayıtları giriş yapılan hesaba ekler. Her kayıt aynı hesapta bir kez eklenir. Bağlantı kesilirse bekleyen kayıtlar cihazda kalır ve uygulama tekrar göndermeyi dener. Supabase erişim kuralları oturum açan kullanıcıları kendi satırlarıyla sınırlar. Uygulamaya yalnızca yayımlanabilir anahtarı gir. [Supabase erişim kuralları](https://supabase.com/docs/guides/database/postgres/row-level-security)
+
+## Bulut kitaplığı ve geri yükleme
+
+Mevcut Supabase projenin **SQL Editor** bölümünde [bulut kitaplığı şemasını](supabase/migrations/20261202000001_library_tracks.sql) çalıştır. Oturum açıldığında Melodify seçili yerel kitaplıktaki YouTube bağlantılı parçaları hesaba ekler. **Kitaplık → Bulut kitaplığı → Kitaplığı eşitle** düğmesi, klasörü yeniden tarayıp son değişiklikleri alır.
+
+Başka bir Melodify kurulumunu aynı Supabase projesine bağla ve aynı hesapla giriş yap. Bir yerel kitaplık klasörü seçip **Bulut kitaplığı → Eksikleri indir** düğmesine bas. Melodify parçaları YouTube video kimliğiyle karşılaştırır ve eksikleri seçili kitaplığa MP3 olarak indirir. Bulut kaydı parça başlığını ve YouTube URL’sini içerir. YouTube bağlantısı olmayan dosyaların taşınması için ses dosyalarını ayrıca kopyala.
+
+Kitaplık satırındaki çöp kutusu düğmesiyle silmeyi onayladığında dosya işletim sisteminin çöp kutusuna taşınır. Oturum açıksa ve seçili kitaplıkta aynı videonun başka kopyası yoksa bulut kaydı da kaldırılır. Ağ hatasında işlem tekrar denenir. Dosyayı işletim sisteminden sildiysen önce kitaplığı yenile, ardından eksik parçanın yanındaki **Buluttan kaldır** düğmesini kullan. Daha önce kaldırılan bir parçayı Melodify aramasından tekrar indirerek seçili kitaplığa eklersen bulut kaydı yeniden oluşturulur.
+
+Aynı Supabase projesini kullanan başka bir uygulama, kullanıcı giriş yaptıktan sonra `library_tracks` tablosundan kendi `video_id`, `video_url` ve `title` alanlarını okuyabilir. Ekleme ve silme için sırasıyla `save_library_tracks` ve `remove_library_tracks` veritabanı fonksiyonlarını kullanır. [Supabase Data API](https://supabase.com/docs/guides/api)

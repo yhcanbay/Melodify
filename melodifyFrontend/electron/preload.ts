@@ -8,6 +8,9 @@ import type {
   ImportProgress,
   ImportResult,
   LibrarySnapshot,
+  ListeningAccount,
+  ListeningEvent,
+  ListeningHistorySnapshot,
   MediaCommand,
   MediaControlState,
   PickFolderResult,
@@ -16,13 +19,23 @@ import type {
   SearchRequest,
   SearchResult,
   TrackPayload,
+  TrashLibraryTrackResult,
   YtDlpUpdateResult,
 } from '../src/shared/melodify'
 
 contextBridge.exposeInMainWorld('melodifyApi', {
+  loadListeningHistory: () => ipcRenderer.invoke('listening:load') as Promise<ListeningHistorySnapshot>,
+  recordListeningEvent: (videoUrl: string, account?: ListeningAccount) =>
+    ipcRenderer.invoke('listening:record', videoUrl, account) as Promise<ListeningHistorySnapshot>,
+  getPendingListeningEvents: (account: ListeningAccount) =>
+    ipcRenderer.invoke('listening:pending', account) as Promise<ListeningEvent[]>,
+  markListeningEventsSynced: (account: ListeningAccount, ids: string[]) =>
+    ipcRenderer.invoke('listening:mark-synced', account, ids) as Promise<void>,
   pickLibrary: () => ipcRenderer.invoke('library:pick-folder') as Promise<PickLibraryResult>,
   loadLastLibrary: () =>
     ipcRenderer.invoke('library:load-last') as Promise<LibrarySnapshot | null>,
+  trashLibraryTrack: (filePath: string, syncToCloud: boolean) =>
+    ipcRenderer.invoke('library:trash-track', filePath, syncToCloud) as Promise<TrashLibraryTrackResult>,
   loadLastDownloadFolder: () => ipcRenderer.invoke('library:load-last-download-folder') as Promise<string | null>,
   pickDownloadFolder: () => ipcRenderer.invoke('library:pick-download-folder') as Promise<PickFolderResult>,
   searchTracks: (request: SearchRequest) =>

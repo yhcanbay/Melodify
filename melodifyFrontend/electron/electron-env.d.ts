@@ -24,6 +24,18 @@ declare namespace NodeJS {
 // Used in Renderer process, expose in `preload.ts`
 interface Window {
   melodifyApi: {
+    loadListeningHistory: () => Promise<import('../src/shared/melodify').ListeningHistorySnapshot>
+    recordListeningEvent: (
+      videoUrl: string,
+      account?: import('../src/shared/melodify').ListeningAccount,
+    ) => Promise<import('../src/shared/melodify').ListeningHistorySnapshot>
+    getPendingListeningEvents: (
+      account: import('../src/shared/melodify').ListeningAccount,
+    ) => Promise<import('../src/shared/melodify').ListeningEvent[]>
+    markListeningEventsSynced: (
+      account: import('../src/shared/melodify').ListeningAccount,
+      ids: string[],
+    ) => Promise<void>
     pickLibrary: () => Promise<
       | {
           canceled: true
@@ -34,6 +46,10 @@ interface Window {
         }
     >
     loadLastLibrary: () => Promise<import('../src/shared/melodify').LibrarySnapshot | null>
+    trashLibraryTrack: (
+      filePath: string,
+      syncToCloud: boolean,
+    ) => Promise<import('../src/shared/melodify').TrashLibraryTrackResult>
     loadLastDownloadFolder: () => Promise<string | null>
     pickDownloadFolder: () => Promise<import('../src/shared/melodify').PickFolderResult>
     searchTracks: (

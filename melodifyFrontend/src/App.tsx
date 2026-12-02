@@ -4,6 +4,10 @@ import './Studio.css'
 import './Appearance.css'
 import { AmbientBackdrop, GrainField, GradientText, SpotlightCard } from './components/VisualEffects'
 import { AppearanceControls } from './components/AppearanceControls'
+import { CloudLibraryPanel } from './components/CloudLibraryPanel'
+import { ListeningHistoryPage } from './components/ListeningHistoryPage'
+import { useCloudLibrary } from './useCloudLibrary'
+import { useListeningHistory } from './useListeningHistory'
 import type { DownloadResult, ExportedTrack, ImportProgress, LibrarySnapshot, MediaCommand, MusicTrack, Playlist, SearchResult } from './shared/melodify'
 
 const MIME_BY_EXTENSION: Record<string, string[]> = {
@@ -19,7 +23,7 @@ const MIME_BY_EXTENSION: Record<string, string[]> = {
   webm: ['audio/webm'],
 }
 
-type AppTab = 'library' | 'queue' | 'search' | 'playlists' | 'playlist-detail'
+type AppTab = 'library' | 'queue' | 'search' | 'playlists' | 'playlist-detail' | 'history'
 type LibrarySort = 'name-asc' | 'name-desc' | 'date-desc' | 'date-asc'
 type RepeatMode = 'off' | 'once' | 'one'
 type QueueDropTarget = { trackId: string; position: 'before' | 'after' }
@@ -434,9 +438,11 @@ function PlaylistCoverCard({ playlist, size = 'medium' }: { playlist: Playlist; 
 }
 
 function App() {
+  const listeningHistory = useListeningHistory()
   const [activeTab, setActiveTab] = useState<AppTab>('library')
   const [libraryFolder, setLibraryFolder] = useState('')
   const [libraryTracks, setLibraryTracks] = useState<MusicTrack[]>([])
+  const cloudLibrary = useCloudLibrary(listeningHistory.user?.id, libraryTracks)
   const [playlists, setPlaylists] = useState<Playlist[]>([])
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null)
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState('')
@@ -480,6 +486,7 @@ function App() {
   const [isExporting, setIsExporting] = useState(false)
   const [exportMessage, setExportMessage] = useState('')
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isDeletingTrack, setIsDeletingTrack] = useState(false)
   const [importMissing, setImportMissing] = useState<ExportedTrack[] | null>(null)
   const [showSearchPrompt, setShowSearchPrompt] = useState(false)
   const [importSummary, setImportSummary] = useState('')
@@ -490,11 +497,17 @@ function App() {
   const [firstLibraryCoverUrl, setFirstLibraryCoverUrl] = useState<string | null>(null)
   const [isCoverPreviewOpen, setIsCoverPreviewOpen] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const recordedAudioSourceRef = useRef<string | null>(null)
   const autoPlayRequestedRef = useRef(false)
   const pendingBlobUrlRef = useRef('')
   const repeatedTrackIdRef = useRef<string | null>(null)
   const likeSaveInFlightRef = useRef(false)
   const libraryFolderRef = useRef('')
+  const signedInUserId = useRef(listeningHistory.user?.id)
+
+  useEffect(() => {
+    signedInUserId.current = listeningHistory.user?.id
+  }, [listeningHistory.user?.id])
 
   const missingWithUrl = useMemo(
     () => (importMissing ?? []).filter((track) => Boolean(track.webpageUrl || track.youtubeId)),
@@ -813,6 +826,7 @@ function App() {
   }, [currentTrack, audioSourceUrl, loadedTrackPath])
 
   const openLibraryPicker = async () => {
+    if (isAnalyzing || isDownloadingImport || isDeletingTrack) return
     try {
       setIsLoading(true)
       setErrorMessage('')
@@ -1280,6 +1294,8 @@ function App() {
   }
 
   const handleTrackEnded = () => {
+    recordedAudioSourceRef.current = null
+
     if (!currentTrack) {
       return
     }
@@ -1424,6 +1440,14 @@ function App() {
             keepPlayback: true,
             preserveQueue: true,
           })
+          const downloadedTrack = refreshed.tracks.find((track) => track.filePath === outcome.outputPath)
+          if (downloadedTrack?.youtubeId) {
+            try {
+              cloudLibrary.readd(downloadedTrack.youtubeId, downloadedTrack.title)
+            } catch {
+              showToast('Parça indirildi. Buluta ekleme isteği kaydedilemedi.')
+            }
+          }
         }
       }
     } catch (error) {
@@ -1580,6 +1604,97 @@ function App() {
     setImportError('')
     setImportProgress(null)
     setExportMessage('')
+  }
+
+  const refreshCloudLibrary = async () => {
+    try {
+      setIsAnalyzing(true)
+      setImportError('')
+      const refreshed = await window.melodifyApi.loadLastLibrary()
+      if (refreshed && refreshed.folderPath === libraryFolderRef.current) {
+        syncSnapshot(refreshed, { keepPlayback: true, preserveQueue: true })
+      }
+      cloudLibrary.refresh()
+    } catch {
+      setImportError('Kitaplık yenilenemedi.')
+    } finally {
+      setIsAnalyzing(false)
+    }
+  }
+
+  const restoreCloudLibrary = async () => {
+    if (!libraryFolder || !listeningHistory.user) return
+    const expectedUserId = listeningHistory.user.id
+    dismissImport()
+    setIsAnalyzing(true)
+    try {
+      const [remote, refreshed] = await Promise.all([
+        cloudLibrary.loadRestorable(),
+        window.melodifyApi.loadLastLibrary(),
+      ])
+      if (signedInUserId.current !== expectedUserId || libraryFolderRef.current !== libraryFolder) return
+      if (refreshed?.folderPath !== libraryFolder) {
+        setImportError('İndirme için erişilebilir bir kitaplık klasörü seç.')
+        return
+      }
+
+      const existingIds = new Set(refreshed.tracks.map((track) => track.youtubeId))
+      const missing = remote.filter(({ video_id }) => !existingIds.has(video_id))
+        .map(({ video_id, title }): ExportedTrack => ({
+          title,
+          fileName: `${title}.mp3`,
+          extension: 'mp3',
+          youtubeId: video_id,
+          webpageUrl: `https://www.youtube.com/watch?v=${video_id}`,
+        }))
+      if (missing.length) {
+        await startImportDownload(missing, false)
+      } else {
+        syncSnapshot(refreshed, { keepPlayback: true, preserveQueue: true })
+        setImportSummary('Bulut kitaplığındaki tüm parçalar bu klasörde mevcut.')
+      }
+    } catch {
+      setImportError('Bulut kitaplığı indirilemedi. Bağlantını kontrol edip tekrar dene.')
+    } finally {
+      setIsAnalyzing(false)
+    }
+  }
+
+  const removeCloudTrack = (videoId: string, title: string) => {
+    if (!window.confirm(`“${title}” bulut kitaplığından kaldırılsın mı?`)) return
+    try {
+      cloudLibrary.remove(videoId)
+    } catch {
+      setImportError('Buluttan kaldırma isteği kaydedilemedi.')
+    }
+  }
+
+  const deleteLibraryTrack = async (track: MusicTrack) => {
+    if (isDeletingTrack) return
+    setIsDeletingTrack(true)
+    setImportError('')
+    try {
+      const result = await window.melodifyApi.trashLibraryTrack(track.filePath, Boolean(listeningHistory.user))
+      if (result.canceled) return
+
+      setQueue((current) => current.filter(({ id }) => id !== track.id))
+      setCurrentTrackId((current) => current === track.id ? null : current)
+      if (result.snapshot.folderPath === libraryFolderRef.current) {
+        syncSnapshot(result.snapshot, { keepPlayback: true, preserveQueue: true })
+      }
+      if (result.removedVideoId) {
+        try {
+          cloudLibrary.remove(result.removedVideoId)
+        } catch {
+          setImportError('Parça çöp kutusuna taşındı. Buluttan kaldırma isteği kaydedilemedi.')
+        }
+      }
+      showToast(`“${track.title}” çöp kutusuna taşındı.`)
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'Parça çöp kutusuna taşınamadı.')
+    } finally {
+      setIsDeletingTrack(false)
+    }
   }
 
   const updateYtDlp = async () => {
@@ -1765,9 +1880,10 @@ function App() {
     if (libraryTracks.length === 0) {
       return (
         <div className="spotify-empty">
-          <strong>Henüz bir klasör seçilmedi</strong>
-          <span>Yerel müziklerini görmek için kitaplığını bağla.</span>
-          <button type="button" className="spotify-primary" onClick={openLibraryPicker}>
+          <strong>{libraryFolder ? 'Bu klasörde müzik bulunamadı' : 'Henüz bir klasör seçilmedi'}</strong>
+          <span>{libraryFolder ? 'Bu klasöre müzik ekleyebilir veya başka bir klasör seçebilirsin.' : 'Yerel müziklerini görmek için kitaplığını bağla.'}</span>
+          <button type="button" className="spotify-primary" onClick={openLibraryPicker}
+            disabled={isAnalyzing || isDownloadingImport || isDeletingTrack}>
             Klasör seç
           </button>
         </div>
@@ -1805,17 +1921,32 @@ function App() {
                 <small>{track.fileName}</small>
               </span>
               <span className="track-format">{track.extension.toUpperCase()}</span>
-              <button
-                type="button"
-                className="track-action-btn"
-                title="Çalma listesine ekle"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setTrackToAddToPlaylist(track)
-                }}
-              >
-                <Icon name="plus" />
-              </button>
+              <div className="library-track-actions">
+                <button
+                  type="button"
+                  className="track-action-btn"
+                  title="Çalma listesine ekle"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setTrackToAddToPlaylist(track)
+                  }}
+                >
+                  <Icon name="plus" />
+                </button>
+                <button
+                  type="button"
+                  className="track-remove-btn"
+                  title="Parçayı sil"
+                  aria-label={`${track.title} parçasını sil`}
+                  disabled={isDeletingTrack || isDownloadingImport}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void deleteLibraryTrack(track)
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
             </div>
           )
         })}
@@ -1876,6 +2007,14 @@ function App() {
                 <Icon name="download" />
               </span>
               Ara & İndir
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'history' ? 'active' : ''}
+              onClick={() => setActiveTab('history')}
+            >
+              <span><Icon name="music" /></span>
+              Dinleme geçmişi
             </button>
           </nav>
 
@@ -1940,15 +2079,17 @@ function App() {
           <header className="workspace-header">
             <div className="workspace-breadcrumb">
               <span>Dinleme alanın</span><span aria-hidden="true">/</span>
-              <strong>{activeTab === 'library' ? 'Kitaplık' : activeTab === 'queue' ? 'Çalma sırası' : activeTab === 'search' ? 'Ara & indir' : 'Çalma listeleri'}</strong>
+              <strong>{activeTab === 'library' ? 'Kitaplık' : activeTab === 'queue' ? 'Çalma sırası' : activeTab === 'search' ? 'Ara & indir' : activeTab === 'history' ? 'Dinleme geçmişi' : 'Çalma listeleri'}</strong>
             </div>
             <div className="workspace-actions">
               <AppearanceControls />
-              <button type="button" className="workspace-folder" onClick={openLibraryPicker}>
+              <button type="button" className="workspace-folder" onClick={openLibraryPicker}
+                disabled={isAnalyzing || isDownloadingImport || isDeletingTrack}>
                 <Icon name="folder" /> {libraryFolder ? 'Kitaplığı değiştir' : 'Kitaplık bağla'}
               </button>
             </div>
           </header>
+          {activeTab === 'history' && <ListeningHistoryPage model={listeningHistory} />}
           {activeTab === 'library' && (
             <section className="library-page">
               <SpotlightCard className="library-banner listening-banner">
@@ -2009,6 +2150,19 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              {listeningHistory.cloudConfigured && (
+                <CloudLibraryPanel
+                  model={cloudLibrary}
+                  isSignedIn={Boolean(listeningHistory.user)}
+                  hasFolder={Boolean(libraryFolder)}
+                  busy={isLoading || isAnalyzing || isDownloadingImport || isDeletingTrack}
+                  onSignIn={() => setActiveTab('history')}
+                  onRefresh={refreshCloudLibrary}
+                  onRestore={restoreCloudLibrary}
+                  onRemove={removeCloudTrack}
+                />
+              )}
 
               {(exportMessage || importSummary || importError || importProgress) && (
                 <div className="import-export-status">
@@ -2785,6 +2939,13 @@ function App() {
           ref={audioRef}
           src={audioSourceUrl || undefined}
           onEnded={handleTrackEnded}
+          onPlaying={({ currentTarget }) => {
+            if (!currentTrack?.webpageUrl || !audioSourceUrl || loadedTrackPath !== currentTrack.filePath ||
+                currentTarget.currentSrc !== audioSourceUrl || recordedAudioSourceRef.current === audioSourceUrl) return
+
+            recordedAudioSourceRef.current = audioSourceUrl
+            void listeningHistory.record(currentTrack.webpageUrl)
+          }}
           onLoadedMetadata={(event) => {
             event.currentTarget.volume = volume
             setDuration(event.currentTarget.duration)

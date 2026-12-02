@@ -42,6 +42,8 @@ Kesin bağımlılık sürümleri için `package.json` ve `package-lock.json`, da
 | `src/index.css` | Kök boyutlandırma, yazı tipi ve genel sayfa stilleri. |
 | `src/shared/melodify.ts` | Renderer ile Electron arasında kullanılan veri tipleri. |
 | `electron/main.ts` | Pencere yaşam döngüsü, IPC işleyicileri, dosya sistemi, diyaloglar, kütüphane, playlist ve medya işlemleri. |
+| `electron/listeningHistory.ts`, `src/useListeningHistory.ts` | Yerel dinleme kayıtları ve hesap bazlı Supabase gönderimi. |
+| `src/useCloudLibrary.ts`, `supabase/migrations/` | YouTube kitaplığını hesap bazında saklama, geri yükleme ve silme. |
 | `electron/taskbar.ts` | Windows küçük pencere önizlemesindeki medya düğmeleri; Koffi ile TaskbarButtonCreated bildirimi kaydı, pencere başına hazır olma durumu ve sistem temasına uygun ikonlar. |
 | `electron/preload.ts` | `contextBridge` ile sunulan `window.melodifyApi` köprüsü. |
 | `electron/electron-env.d.ts` | `Window.melodifyApi` ve Electron ortam tipleri. |
@@ -109,6 +111,8 @@ Genel bir `npm test` betiği yoktur. Mobilde `test:mobile` ve `check:mobile-ui`,
 | Tema ve arka plan tercihi | Renderer `localStorage`, `melodify.appearance` anahtarı. `theme`: dark/light; `background`: aurora/veil/lines/none. Eksik veya geçersiz kayıt koyu/Aurora varsayılanına döner. |
 | Çalma listeleri | Kitaplık kökünde `melodify-playlists.json` ve `melodify-playlists/` altındaki ayrı JSON dosyaları. |
 | Kütüphane dışa aktarımı | Kullanıcının seçtiği JSON dosyası; varsayılan ad `melodify-library.json`, şema sürümü `1.0`. Ses dosyalarını içermez. |
+| Dinleme geçmişi | `app.getPath('userData')/melodify-listening-history.json`. Video URL'si, dinleme zamanı ve eşitleme durumu. |
+| Bulut kitaplığı | Supabase `library_tracks`. Bekleyen ekleme ve silme istekleri proje ve hesap bazında renderer `localStorage` içinde saklanır. |
 | Güncellenebilir yt-dlp | Paketli araç mevcutsa `userData/tools/<uygulama sürümü>/yt-dlp.exe`. |
 
 Çalma listesi kaydı iki JSON biçimini de günceller. Diskte parça yolları kitaplık köküne göre göreli ve `/` ayıracıyla saklanır; yüklenirken mutlak yollara dönüştürülür. Kök dosya ve alt klasördeki kayıtları okuyabilme davranışını, mevcut ID'leri ve kitaplığın taşınabilirliğini koru. Alt klasördeki kayıtlar aynı ID'li kök kayıtların üzerine geçer.
@@ -123,6 +127,8 @@ Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma e
 - Görünen kitaplık ile çalma kuyruğu ayrı state'lerdir. Kitaplık klasörü değiştiğinde mevcut kuyruk ve çalan parça korunabilir; bunları otomatik olarak birbirine eşitleme.
 - Kapaklar önce gömülü metadata, sonra parça ile aynı adlı görsel ve klasör kapağından aranır. Renderer istekleri toplar ve önbellekler; main ayrıca önbellek kullanır. Liste satırlarına ayrı, tekrarlı IPC istekleri eklemekten kaçın.
 - Windows görev çubuğu medya komutları ve Media Session entegrasyonu aynı oynatıcı durumuyla uyumlu kalmalıdır.
+- Dinleme geçmişi gerçek `playing` olayında kayıt açar. Aynı ses kaynağında duraklatma ve sarma yeni kayıt üretmez. Parça bittikten sonra yeniden çalarsa yeni bir kayıt oluşur.
+- Bulut kitaplığı YouTube video kimliğiyle eşleştirir. Klasör değiştirmek veya bir dosyanın geçici olarak görünmemesi bulutta silme işlemi başlatmaz. Kullanıcı onayından sonra yerel dosyayı çöp kutusuna taşı ve son yerel kopya ise buluttan kaldır.
 - Görev çubuğu düğmeleri yalnızca o pencereye ait gerçek Windows TaskbarButtonCreated bildirimi geldikten sonra kurulur. show, ready-to-show ve did-finish-load olayları Windows görev çubuğunun hazır olduğunu kanıtlamaz. Electron 30 başarısız ilk ThumbBarAddButtons çağrısını da kurulmuş sayabildiği için erken çağrı yapma. Hazır olmadan ve gizliyken gelen medya durumu yalnızca bellekte saklanır; gizle/göster sonrasında yeni Windows bildirimi beklenir. Parça yoksa düğmeler pasiftir. Pencere kapanınca zamanlayıcılar ve nativeTheme aboneliği temizlenir. Windows açık/koyu tema ikonları uygulamanın kendi görünüm tercihinden bağımsızdır.
 - Koffi yalnızca main tarafında Windows mesaj kimliğini RegisterWindowMessageW ile almak ve yükseltilmiş uygulamaya Explorer bildirimini kabul ettirmek için kullanılır. Renderer'a native erişim sunma. Koffi'yi Vite main paketinde external tut; koffi ve @koromix platform paketleri electron-builder asarUnpack kapsamındadır. Node-API hazır binary'si Electron ile birlikte dağıtılır; kullanıcıdan ek araç kurulumu istenmez.
 - Electron 30'da etkin thumbnail düğmeleri için `flags: []` kullan. Belgede geçen `enabled` metni native katmanda reddedilir ve tıklama bağlantılarını siler. Kontrolleri yalnızca JS `click()` işlevini çağırarak doğrulama; Windows bildirimini ve son setThumbarButtons sonucunu kontrol et.

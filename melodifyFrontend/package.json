@@ -33,6 +33,7 @@
   "dependencies": {
     "@capacitor/android": "8.5.3",
     "@capacitor/core": "8.5.3",
+    "@supabase/supabase-js": "^2.120.0",
     "koffi": "3.3.4",
     "music-metadata": "^12.0.0",
     "react": "^18.2.0",
