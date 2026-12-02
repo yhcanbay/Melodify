@@ -91,3 +91,11 @@ Başka bir Melodify kurulumunu aynı Supabase projesine bağla ve aynı hesapla 
 Kitaplık satırındaki çöp kutusu düğmesiyle silmeyi onayladığında dosya işletim sisteminin çöp kutusuna taşınır. Oturum açıksa ve seçili kitaplıkta aynı videonun başka kopyası yoksa bulut kaydı da kaldırılır. Ağ hatasında işlem tekrar denenir. Dosyayı işletim sisteminden sildiysen önce kitaplığı yenile, ardından eksik parçanın yanındaki **Buluttan kaldır** düğmesini kullan. Daha önce kaldırılan bir parçayı Melodify aramasından tekrar indirerek seçili kitaplığa eklersen bulut kaydı yeniden oluşturulur.
 
 Aynı Supabase projesini kullanan başka bir uygulama, kullanıcı giriş yaptıktan sonra `library_tracks` tablosundan kendi `video_id`, `video_url` ve `title` alanlarını okuyabilir. Ekleme ve silme için sırasıyla `save_library_tracks` ve `remove_library_tracks` veritabanı fonksiyonlarını kullanır. [Supabase Data API](https://supabase.com/docs/guides/api)
+
+## Bulut çalma listeleri
+
+Mevcut Supabase projende **SQL Editor** bölümünde [bulut çalma listeleri şemasını](supabase/migrations/20261202000002_cloud_playlists.sql) bir kez çalıştır. Melodify'da aynı hesapla giriş yaptığında seçili kitaplıktaki listeler otomatik yedeklenir. Buna Beğendiklerim de dahildir. Liste adı, açıklama, parça sırası ve varsa YouTube video kimlikleri kaydedilir. Cihazdaki dosya yolları yerel liste dosyalarında kalır.
+
+Başka bir kurulumda kitaplık klasörünü seçip **Çalma Listeleri → Buluttan geri yükle** düğmesine bas. Aynı kimlikteki liste için en son güncellenen sürüm korunur. Aynı ada sahip farklı listeler ayrı kalır. Eksik parçalar listede görünür. YouTube bağlantısı bilinenleri listenin **Eksik parçaları indir** düğmesiyle indirebilirsin. Bağlantısı olmayan parçayı kopyaladığında Melodify dosya adı kitaplıkta tekse parçayı eşleştirir.
+
+Oturum açıkken listeyi Melodify'dan silmek bulut kaydını da kaldırır. Bağlantı kesilirse silme isteği cihazda bekler. Başka cihazlarda duran yerel liste dosyaları için silme işlemi o cihazda yapılır.

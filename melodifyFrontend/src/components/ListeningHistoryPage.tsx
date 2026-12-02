@@ -45,7 +45,7 @@ export function ListeningHistoryPage({ model }: { model: ReturnType<typeof useLi
           </>
         ) : (
           <>
-            <p>Giriş yaptığında kitaplığındaki YouTube bağlantılı parçalar ve hesaba bağlanmamış dinleme kayıtları hesabına gönderilir.</p>
+            <p>Giriş yaptığında kitaplığındaki YouTube bağlantılı parçalar, çalma listelerin ve hesaba bağlanmamış dinleme kayıtların hesabına gönderilir.</p>
             <form className="listening-sign-in" onSubmit={handleSignIn}>
               <label>E-posta<input name="email" type="email" autoComplete="username" required /></label>
               <label>Parola<input name="password" type="password" autoComplete="current-password" required /></label>

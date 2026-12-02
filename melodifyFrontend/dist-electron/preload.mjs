@@ -19,6 +19,7 @@ electron.contextBridge.exposeInMainWorld("melodifyApi", {
   loadPlaylists: (folderPath) => electron.ipcRenderer.invoke("playlists:load-all", folderPath),
   savePlaylist: (folderPath, playlist) => electron.ipcRenderer.invoke("playlists:save", folderPath, playlist),
   deletePlaylist: (folderPath, playlistId) => electron.ipcRenderer.invoke("playlists:delete", folderPath, playlistId),
+  restoreCloudPlaylists: (folderPath, playlists) => electron.ipcRenderer.invoke("playlists:restore-cloud", folderPath, playlists),
   exportLibrary: () => electron.ipcRenderer.invoke("library:export"),
   importAnalyze: () => electron.ipcRenderer.invoke("library:import-analyze"),
   importDownloadMissing: (missingTracks, cookiesFromBrowser, allowSearchForMissingUrl) => electron.ipcRenderer.invoke(

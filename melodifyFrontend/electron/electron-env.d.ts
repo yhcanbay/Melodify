@@ -73,6 +73,10 @@ interface Window {
       folderPath: string,
       playlistId: string,
     ) => Promise<{ success: boolean }>
+    restoreCloudPlaylists: (
+      folderPath: string,
+      playlists: import('../src/shared/cloudPlaylists').CloudPlaylist[],
+    ) => Promise<{ restored: number; playlists: import('../src/shared/melodify').Playlist[] }>
     exportLibrary: () => Promise<import('../src/shared/melodify').ExportResult>
     importAnalyze: () => Promise<import('../src/shared/melodify').ImportAnalysis>
     importDownloadMissing: (

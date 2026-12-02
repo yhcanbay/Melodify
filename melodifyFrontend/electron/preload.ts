@@ -1,4 +1,5 @@
 import { ipcRenderer, contextBridge } from 'electron'
+import type { CloudPlaylist } from '../src/shared/cloudPlaylists'
 import type {
   DownloadRequest,
   DownloadResult,
@@ -55,6 +56,8 @@ contextBridge.exposeInMainWorld('melodifyApi', {
     ipcRenderer.invoke('playlists:save', folderPath, playlist) as Promise<Playlist>,
   deletePlaylist: (folderPath: string, playlistId: string) =>
     ipcRenderer.invoke('playlists:delete', folderPath, playlistId) as Promise<{ success: boolean }>,
+  restoreCloudPlaylists: (folderPath: string, playlists: CloudPlaylist[]) =>
+    ipcRenderer.invoke('playlists:restore-cloud', folderPath, playlists) as Promise<{ restored: number; playlists: Playlist[] }>,
   exportLibrary: () => ipcRenderer.invoke('library:export') as Promise<ExportResult>,
   importAnalyze: () => ipcRenderer.invoke('library:import-analyze') as Promise<ImportAnalysis>,
   importDownloadMissing: (

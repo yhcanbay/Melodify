@@ -150,6 +150,7 @@ export type PlaylistTrack = {
   title: string
   extension?: string
   addedAt?: string
+  youtubeId?: string
 }
 
 export type Playlist = {

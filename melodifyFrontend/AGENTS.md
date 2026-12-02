@@ -44,6 +44,7 @@ Kesin bağımlılık sürümleri için `package.json` ve `package-lock.json`, da
 | `electron/main.ts` | Pencere yaşam döngüsü, IPC işleyicileri, dosya sistemi, diyaloglar, kütüphane, playlist ve medya işlemleri. |
 | `electron/listeningHistory.ts`, `src/useListeningHistory.ts` | Yerel dinleme kayıtları ve hesap bazlı Supabase gönderimi. |
 | `src/useCloudLibrary.ts`, `supabase/migrations/` | YouTube kitaplığını hesap bazında saklama, geri yükleme ve silme. |
+| `src/useCloudPlaylists.ts`, `src/shared/cloudPlaylists.ts` | Çalma listesi yedekleme ve taşınabilir parça eşleştirme. |
 | `electron/taskbar.ts` | Windows küçük pencere önizlemesindeki medya düğmeleri; Koffi ile TaskbarButtonCreated bildirimi kaydı, pencere başına hazır olma durumu ve sistem temasına uygun ikonlar. |
 | `electron/preload.ts` | `contextBridge` ile sunulan `window.melodifyApi` köprüsü. |
 | `electron/electron-env.d.ts` | `Window.melodifyApi` ve Electron ortam tipleri. |
@@ -109,13 +110,15 @@ Genel bir `npm test` betiği yoktur. Mobilde `test:mobile` ve `check:mobile-ui`,
 | Son kitaplık ve indirme klasörü | `app.getPath('userData')/melodify-state.json`. |
 | Çerez kaynağı tarayıcı tercihi | Renderer `localStorage`, `melodify.cookiesFromBrowser` anahtarı. Saklanan değer tarayıcı seçimidir. |
 | Tema ve arka plan tercihi | Renderer `localStorage`, `melodify.appearance` anahtarı. `theme`: dark/light; `background`: aurora/veil/lines/none. Eksik veya geçersiz kayıt koyu/Aurora varsayılanına döner. |
-| Çalma listeleri | Kitaplık kökünde `melodify-playlists.json` ve `melodify-playlists/` altındaki ayrı JSON dosyaları. |
+| Çalma listeleri | Kitaplık kökünde `melodify-playlists.json` ve `melodify-playlists/` altındaki ayrı JSON dosyaları. İsteğe bağlı bulut yedeği Supabase `cloud_playlists` tablosunda tutulur. |
 | Kütüphane dışa aktarımı | Kullanıcının seçtiği JSON dosyası; varsayılan ad `melodify-library.json`, şema sürümü `1.0`. Ses dosyalarını içermez. |
 | Dinleme geçmişi | `app.getPath('userData')/melodify-listening-history.json`. Video URL'si, dinleme zamanı ve eşitleme durumu. |
 | Bulut kitaplığı | Supabase `library_tracks`. Bekleyen ekleme ve silme istekleri proje ve hesap bazında renderer `localStorage` içinde saklanır. |
 | Güncellenebilir yt-dlp | Paketli araç mevcutsa `userData/tools/<uygulama sürümü>/yt-dlp.exe`. |
 
 Çalma listesi kaydı iki JSON biçimini de günceller. Diskte parça yolları kitaplık köküne göre göreli ve `/` ayıracıyla saklanır; yüklenirken mutlak yollara dönüştürülür. Kök dosya ve alt klasördeki kayıtları okuyabilme davranışını, mevcut ID'leri ve kitaplığın taşınabilirliğini koru. Alt klasördeki kayıtlar aynı ID'li kök kayıtların üzerine geçer.
+
+Çalma listeleri oturum açıldığında yedeklenir ve kullanıcının isteğiyle geri yüklenir. Bulut kaydına yerel yol gönderme. Eşlemede YouTube kimliğine öncelik ver ve eksik girdilerin sırasını koru. Yerel liste silme ve geri yükleme işlemleri aynı kayıt kuyruğunu kullanır.
 
 Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma eksik parçaları son seçili kitaplık klasörüne indirir. Yeni özelliklerde bu iki hedefi birbirine karıştırma. Kalıcı veri biçimini değiştirirken mevcut dosyaları okuyabilmeyi ve gerekiyorsa veri geçişini ele al.
 
@@ -170,6 +173,6 @@ Karıştırma kapatıldığında kuyruk mevcut çalma listesine değil, oynatıl
 
 Ses dosyaları şu anda tamamen belleğe alınır. Renderer kapak önbelleği sınırsızdır; main tarafındaki toplu kapak çıkarımı paralel çalışır. Büyük kitaplık veya büyük dosya desteğinde bellek kullanımı, istek sayısı ve önbellek geçersizleştirmesi ayrıca değerlendirilmelidir.
 
-IPC ve içe aktarılan JSON doğrulaması kapsamlı değildir; dosya yolları genel olarak kitaplık köküyle sınırlandırılmaz. State ve playlist yazmaları atomik/sıralanmış değildir; bazı playlist I/O hataları yalnızca loglanır. Genel indirme/güncelleme kilidi, zaman aşımı veya işlem iptali de yoktur. Bu alanları değiştiren görevlerde mevcut uygulamayı garantili kabul etme; gereken doğrulamayı ve eşzamanlılık davranışını açıkça tasarla.
+IPC ve içe aktarılan JSON doğrulaması kapsamlı değildir; dosya yolları genel olarak kitaplık köküyle sınırlandırılmaz. State yazmaları sıralanmış değildir. Çalma listesi işlemleri sıralanır ve her JSON dosyası atomik yazılır. Kök dosya ve ayrı liste dosyaları tek bir işlemde değiştirilemez. Genel indirme/güncelleme kilidi, zaman aşımı veya işlem iptali de yoktur. Bu alanları değiştiren görevlerde mevcut uygulamayı garantili kabul etme; gereken doğrulamayı ve eşzamanlılık davranışını açıkça tasarla.
 
 Mimari, komutlar veya saklama biçimleri değiştiğinde bu rehberi de güncel tut. Teslimatta değişikliği, yapılan doğrulamayı ve doğrulanmayan ilgili davranışları kısa biçimde belirt.
