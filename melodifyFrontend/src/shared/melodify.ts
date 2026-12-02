@@ -5,6 +5,14 @@ export type MusicTrack = {
   filePath: string
   extension: string
   modifiedTimeMs: number
+  artist?: string
+  album?: string
+  albumArtist?: string
+  genres?: string[]
+  composers?: string[]
+  year?: number
+  youtubeId?: string
+  webpageUrl?: string
 }
 
 export type LibrarySnapshot = {

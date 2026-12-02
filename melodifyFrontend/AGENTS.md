@@ -117,7 +117,7 @@ Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma e
 
 ## Medya akışında korunacak davranışlar
 
-- Kitaplık taraması alt klasörlere iner; noktayla başlayan girdileri, sembolik bağlantıları ve `melodify-playlists` klasörünü atlar. `MusicTrack.id` mutlak dosya yoludur; başlık dosya adından türetilir.
+- Kitaplık taraması alt klasörlere iner; noktayla başlayan girdileri, sembolik bağlantıları ve `melodify-playlists` klasörünü atlar. `MusicTrack.id` mutlak dosya yoludur. Başlık gömülü etiketten, etiket yoksa dosya adından okunur.
 - Yeni ses formatı eklerken main tarafındaki uzantı/MIME eşlemelerini ve renderer tarafındaki MIME/`canPlayType` denetimini birlikte ele al. Dosyanın taranabilmesi oynatılabildiği anlamına gelmez.
 - Oynatma tek bir `<audio>` üzerinden yürür: main dosyayı `ArrayBuffer` olarak yollar, renderer Blob URL oluşturur. Parça değişimindeki eski async sonucu eleme ve `URL.revokeObjectURL` temizliğini koru.
 - Görünen kitaplık ile çalma kuyruğu ayrı state'lerdir. Kitaplık klasörü değiştiğinde mevcut kuyruk ve çalan parça korunabilir; bunları otomatik olarak birbirine eşitleme.
@@ -128,8 +128,8 @@ Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma e
 - Electron 30'da etkin thumbnail düğmeleri için `flags: []` kullan. Belgede geçen `enabled` metni native katmanda reddedilir ve tıklama bağlantılarını siler. Kontrolleri yalnızca JS `click()` işlevini çağırarak doğrulama; Windows bildirimini ve son setThumbarButtons sonucunu kontrol et.
 - Uygulama ikonunun kaynak dosyası public/melodify-icon.svg'dir; değişiklikten sonra generate:icons çalıştır. Windows başlık çubuğu ICO'yu kullanır; görev çubuğu için appId, appIconPath, relaunchCommand ve relaunchDisplayName pencere görünmeden önce birlikte atanır. Paketli simge yolu Windows'un okuyabileceği gerçek EXE olmalıdır; portable sürümde geçici çıkarma yolu yerine PORTABLE_EXECUTABLE_FILE kullanılır. Kurulu sürümün appId değeri electron-builder ile aynı kalır. Geliştirmede `.development`, portable sürümde `.portable` son eki kullanılır; böylece kurulu eski sürümün Başlat menüsü kaydı onların simgesini ve görev çubuğu grubunu devralmaz. Her sürümün kullanıcı ayarları aynı konumda kalır.
 - yt-dlp arama ve indirmeleri açıkça seçilen Node.js çalışma zamanı ve `--ignore-config` ile çalışır. Kullanıcının sistem yt-dlp ayarlarına istemeden bağımlılık oluşturma.
-- İndirmeler MP3'e dönüştürülür, kapak/metadata gömülür ve `%(title)s [%(id)s].%(ext)s` biçiminde adlandırılır. İçe/dışa aktarma YouTube ID'sini bu dosya adından çıkarır; adlandırma değişikliği bu akışı da etkiler.
-- İçe aktarma mevcut dosyaları dosya adı/YouTube ID'siyle eşleştirir, eksikleri sırayla indirir ve ilerleme olayı yollar. URL'siz parçalar için adla arama, arayüzdeki kullanıcı tercihine bağlıdır.
+- İndirmeler MP3'e dönüştürülür ve YouTube başlığıyla adlandırılır. Ad çakışmalarında `_1`, `_2` son ekleri kullanılır. Kapak, müzik etiketleri ve kaynak bağlantısı ID3v2.3 olarak gömülür. Önceki `[videoID]` dosya adları da tanınır.
+- İçe aktarma YouTube kimliği varsa bu kimlikle, diğer parçaları dosya adıyla eşleştirir. Eksikleri sırayla indirir ve ilerleme olayı yollar. URL'siz parçalar için adla arama, arayüzdeki kullanıcı tercihine bağlıdır.
 - Çerez kaynağı seçimi desteklenen tarayıcı listesiyle sınırlıdır. DPAPI ve YouTube oturum hataları için mevcut Türkçe hata yönlendirmelerini koru.
 
 ## Windows paketleme ve üretilen dosyalar

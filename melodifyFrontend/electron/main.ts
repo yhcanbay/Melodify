@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { Dirent, promises as fs } from 'node:fs'
+import { constants, Dirent, promises as fs } from 'node:fs'
 import { parseFile, selectCover } from 'music-metadata'
 import { getFfmpegArgs, getNodeRuntimeArg, getYtDlpPath } from './tools'
 import { attachTaskbarMediaControls } from './taskbar'
+import { getLegacyYouTubeId, getWebpageUrl, getYouTubeId, readTrackTags, writeDownloadSourceTags } from './trackMetadata'
 import type {
   DownloadRequest,
   DownloadResult,
@@ -168,11 +169,12 @@ function normalizeCookieBrowser(browserName?: string | null) {
   return SUPPORTED_COOKIE_BROWSERS.has(value) ? value : null
 }
 
-function runCommand(command: string, args: string[]) {
+function runCommand(command: string, args: string[], cwd?: string) {
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
       windowsHide: true,
+      cwd,
       env: {
         ...process.env,
         PYTHONUTF8: '1',
@@ -209,8 +211,8 @@ function runCommand(command: string, args: string[]) {
   })
 }
 
-async function runYtDlp(args: string[]) {
-  return runCommand(await getYtDlpPath(), ['--ignore-config', '--encoding', 'utf-8', ...args])
+async function runYtDlp(args: string[], cwd?: string) {
+  return runCommand(await getYtDlpPath(), ['--ignore-config', '--encoding', 'utf-8', ...args], cwd)
 }
 
 function getYouTubeWatchUrl(videoIdOrUrl: string) {
@@ -279,14 +281,19 @@ async function collectMusicFiles(rootFolder: string): Promise<MusicTrack[]> {
 
       const extension = path.extname(entry.name)
       const fileStat = await fs.stat(absolutePath)
+      const { title, webpageUrl, ...tags } = await readTrackTags(absolutePath)
+      const legacyYouTubeId = webpageUrl ? undefined : getLegacyYouTubeId(entry.name)
 
       tracks.push({
+        ...tags,
         id: absolutePath,
-        title: path.basename(entry.name, extension),
+        title: title ?? path.basename(entry.name, extension),
         fileName: entry.name,
         filePath: absolutePath,
         extension: extension.replace(/^\./, '').toLowerCase(),
         modifiedTimeMs: fileStat.mtimeMs,
+        youtubeId: getYouTubeId(webpageUrl) ?? legacyYouTubeId,
+        webpageUrl: legacyYouTubeId ? getYouTubeWatchUrl(legacyYouTubeId) : webpageUrl,
       })
     }
   }
@@ -417,16 +424,75 @@ async function searchWithYtDlp(request: SearchRequest): Promise<SearchResult[]> 
     })
 }
 
+const DOWNLOAD_INFO_FIELDS = [
+  'title', 'id', 'webpage_url', 'track', 'artist', 'artists', 'album', 'album_artist', 'album_artists',
+  'album_type', 'track_number', 'disc_number', 'composer', 'composers', 'creator', 'creators', 'genre', 'genres',
+  'channel', 'channel_id', 'channel_url', 'uploader', 'uploader_id', 'uploader_url', 'upload_date',
+  'release_date', 'release_year', 'license', 'language', 'categories', 'tags', 'thumbnail', 'duration',
+  'availability', 'view_count', 'like_count', 'comment_count',
+].join(',')
+
+function getDownloadFileStem(title: string) {
+  const safeTitle = title.normalize('NFC').replace(/[\p{Cc}<>:"/\\|?*]/gu, '_')
+  let stem = ''
+  let byteLength = 0
+  for (const character of safeTitle.replace(/^[.\s]+|[.\s]+$/g, '')) {
+    byteLength += Buffer.byteLength(character)
+    if (byteLength > 220) break
+    stem += character
+  }
+
+  stem = stem.replace(/[.\s]+$/g, '') || 'Başlıksız parça'
+  return /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(stem) ? `_${stem}` : stem
+}
+
+async function publishDownload(stagedPath: string, folderPath: string, title: string, webpageUrl: string) {
+  const stem = getDownloadFileStem(title)
+  const youtubeId = getYouTubeId(webpageUrl)
+  let canLink = true
+
+  for (let index = 0; ; index++) {
+    const fileName = index === 0 ? `${stem}.mp3` : `${stem}_${index}.mp3`
+    const outputPath = path.join(folderPath, fileName)
+    try {
+      if (canLink) {
+        try {
+          await fs.link(stagedPath, outputPath)
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException
+          if (!code || !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(code)) throw error
+          canLink = false
+        }
+      }
+
+      if (!canLink) await fs.copyFile(stagedPath, outputPath, constants.COPYFILE_EXCL)
+      return { fileName, outputPath }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+
+      const existing = await fs.lstat(outputPath).catch(() => null)
+      if (!existing?.isFile()) continue
+
+      const { webpageUrl: existingUrl } = await readTrackTags(outputPath)
+      if (existingUrl === webpageUrl || (youtubeId && getYouTubeId(existingUrl) === youtubeId)) {
+        return { fileName, outputPath }
+      }
+    }
+  }
+}
+
 async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResult> {
   const downloadFolderPath = normalizeDownloadFolder(request.downloadFolderPath)
   const cookiesBrowser = normalizeCookieBrowser(request.cookiesFromBrowser)
-  await fs.mkdir(downloadFolderPath, { recursive: true })
 
   const args = [
     ...getFfmpegArgs(),
     '--no-js-runtimes',
     '--js-runtimes',
     getNodeRuntimeArg(),
+    '--no-playlist',
+    '--playlist-items',
+    '1',
     '--no-warnings',
     '--newline',
     '--extract-audio',
@@ -438,25 +504,39 @@ async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResu
     '--convert-thumbnails',
     'jpg',
     '--embed-metadata',
-    '--restrict-filenames',
-    '--paths',
-    `home:${downloadFolderPath}`,
+    '--parse-metadata',
+    'title:(?s)(?P<meta_title>.+)',
+    '--parse-metadata',
+    '%(artists,artist|)l:(?P<meta_artist>.*)',
+    '--parse-metadata',
+    '%(release_date,release_year,upload_date|)s:(?P<meta_date>.*)',
+    '--postprocessor-args',
+    'Metadata+ffmpeg_o:-id3v2_version 3',
     '--output',
-    '%(title)s [%(id)s].%(ext)s',
+    'audio.%(ext)s',
     '--print',
-    'after_move:filepath',
+    `after_move:%(.{${DOWNLOAD_INFO_FIELDS}})j`,
   ]
 
   if (cookiesBrowser) {
     args.push('--cookies-from-browser', cookiesBrowser)
   }
 
-  args.push(request.webpageUrl)
-
-  let stdout: string
+  await fs.mkdir(downloadFolderPath, { recursive: true })
+  const workingFolder = await fs.mkdtemp(path.join(downloadFolderPath, '.melodify-download-'))
   try {
-    const result = await runYtDlp(args)
-    stdout = result.stdout
+    const { stdout } = await runYtDlp([...args, '--', request.webpageUrl], workingFolder)
+    const infoJson = stdout.trim()
+    if (!infoJson) throw new Error('İndirme tamamlandı ancak MP3 dosyası bulunamadı.')
+
+    const info = JSON.parse(infoJson) as Record<string, unknown>
+    const title = typeof info.title === 'string' && info.title.trim() ? info.title : 'Başlıksız parça'
+    const webpageUrl = getWebpageUrl(info.webpage_url) ?? getWebpageUrl(request.webpageUrl)
+    if (!webpageUrl) throw new Error('İndirilen parçanın kaynak bağlantısı bulunamadı.')
+
+    const taggedPath = path.join(workingFolder, 'tagged.mp3')
+    await writeDownloadSourceTags(path.join(workingFolder, 'audio.mp3'), taggedPath, webpageUrl, info)
+    return await publishDownload(taggedPath, downloadFolderPath, title, webpageUrl)
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error)
     if (errorMsg.includes('Failed to decrypt with DPAPI')) {
@@ -470,27 +550,11 @@ async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResu
       )
     }
     throw error
+  } finally {
+    await fs.rm(workingFolder, { recursive: true, force: true }).catch((error: unknown) => {
+      console.warn('Geçici indirme klasörü temizlenemedi.', error)
+    })
   }
-
-  const outputLines = stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-  const lastOutputLine = outputLines[outputLines.length - 1]
-
-  if (!lastOutputLine) {
-    throw new Error('Yukleme tamamlandi ama cikis dosyasi bulunamadi.')
-  }
-
-  return {
-    fileName: path.basename(lastOutputLine),
-    outputPath: lastOutputLine,
-  }
-}
-
-function extractYouTubeId(fileName: string): string | null {
-  const match = fileName.match(/\[([^\]]+)\]\.[^.]+$/)
-  return match ? match[1] : null
 }
 
 async function exportLibrary(): Promise<ExportResult> {
@@ -506,17 +570,13 @@ async function exportLibrary(): Promise<ExportResult> {
     version: '1.0',
     exportedAt: new Date().toISOString(),
     sourcePlatform: process.platform,
-    tracks: tracks.map((track) => {
-      const youtubeId = extractYouTubeId(track.fileName)
-
-      return {
-        title: track.title,
-        fileName: track.fileName,
-        extension: track.extension,
-        youtubeId,
-        webpageUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : null,
-      }
-    }),
+    tracks: tracks.map((track) => ({
+      title: track.title,
+      fileName: track.fileName,
+      extension: track.extension,
+      youtubeId: track.youtubeId ?? null,
+      webpageUrl: track.webpageUrl ?? null,
+    })),
   }
 
   const saveResult = await dialog.showSaveDialog({
@@ -554,29 +614,36 @@ async function analyzeImport(): Promise<ImportAnalysis> {
   const raw = await fs.readFile(openResult.filePaths[0], 'utf8')
   const data = JSON.parse(raw) as ExportedLibrary
 
-  if (!data.version || !Array.isArray(data.tracks)) {
+  if (!data?.version || !Array.isArray(data.tracks) || data.tracks.some((track) =>
+    !track || typeof track.fileName !== 'string' || typeof track.title !== 'string',
+  )) {
     throw new Error('Geçersiz kütüphane dosyası formatı.')
   }
 
   const existingTracks = await collectMusicFiles(state.lastLibraryFolder)
   const existingFileNames = new Set(existingTracks.map((track) => track.fileName.toLowerCase()))
-  const existingYouTubeIds = new Set(
-    existingTracks
-      .map((track) => extractYouTubeId(track.fileName))
-      .filter((id): id is string => id !== null),
-  )
+  const existingYouTubeIds = new Set(existingTracks.flatMap((track) => track.youtubeId ?? []))
 
   const missing: ExportedTrack[] = []
   let found = 0
 
   for (const track of data.tracks) {
-    const fileNameMatch = existingFileNames.has(track.fileName.toLowerCase())
-    const idMatch = track.youtubeId ? existingYouTubeIds.has(track.youtubeId) : false
+    const webpageUrl = getWebpageUrl(track.webpageUrl)
+    const youtubeId = getYouTubeId(webpageUrl)
+      ?? (typeof track.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(track.youtubeId) ? track.youtubeId : undefined)
+      ?? getLegacyYouTubeId(track.fileName)
+    const matches = youtubeId
+      ? existingYouTubeIds.has(youtubeId)
+      : existingFileNames.has(track.fileName.toLowerCase())
 
-    if (fileNameMatch || idMatch) {
+    if (matches) {
       found++
     } else {
-      missing.push(track)
+      missing.push({
+        ...track,
+        youtubeId: youtubeId ?? null,
+        webpageUrl: webpageUrl ?? (youtubeId ? getYouTubeWatchUrl(youtubeId) : null),
+      })
     }
   }
 

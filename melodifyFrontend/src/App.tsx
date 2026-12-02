@@ -509,8 +509,8 @@ function App() {
   const visibleLibraryTracks = useMemo(() => {
     const query = librarySearchQuery.trim().toLowerCase()
     const filteredTracks = query
-      ? libraryTracks.filter((track) =>
-          `${track.title} ${track.fileName} ${track.filePath}`.toLowerCase().includes(query),
+      ? libraryTracks.filter(({ title, fileName, filePath, artist, album }) =>
+          [title, fileName, filePath, artist, album].join(' ').toLowerCase().includes(query),
         )
       : libraryTracks
 
@@ -536,6 +536,7 @@ function App() {
   )
   const currentTrackIndex = queue.findIndex((track) => track.id === currentTrackId)
   const currentTrack = currentTrackIndex >= 0 ? queue[currentTrackIndex] : null
+  const currentTrackCredits = [currentTrack?.artist, currentTrack?.album].filter(Boolean).join(' · ')
   const likedPlaylist = playlists.find((playlist) =>
     playlist.name.trim().toLocaleLowerCase('tr-TR') === LIKED_PLAYLIST_NAME.toLocaleLowerCase('tr-TR'),
   )
@@ -1689,8 +1690,8 @@ function App() {
     navigator.mediaSession.metadata = currentTrack
       ? new MediaMetadata({
           title: currentTrack.title,
-          artist: 'Melodify',
-          album: libraryFolder ? formatFolderName(libraryFolder) : 'Yerel Müzikler',
+          artist: currentTrack.artist ?? 'Melodify',
+          album: currentTrack.album ?? (libraryFolder ? formatFolderName(libraryFolder) : 'Yerel Müzikler'),
           artwork: currentTrackCoverUrl
             ? [
                 {
@@ -2166,7 +2167,7 @@ function App() {
                     type="search"
                     value={librarySearchQuery}
                     onChange={(event) => setLibrarySearchQuery(event.target.value)}
-                    placeholder="Şarkı, dosya veya klasör ara"
+                    placeholder="Şarkı, sanatçı, albüm veya dosya ara"
                   />
                 </label>
                 <label>
@@ -2687,7 +2688,7 @@ function App() {
           </div>
           <div>
             <strong>{currentTrack?.title ?? 'Çalan Şarkı'}</strong>
-            <span>{currentTrack?.fileName ?? 'Calmaya baslamak icin bir parça sec.'}</span>
+            <span>{currentTrackCredits || currentTrack?.fileName || 'Çalmaya başlamak için bir parça seç.'}</span>
           </div>
           <button
             type="button"

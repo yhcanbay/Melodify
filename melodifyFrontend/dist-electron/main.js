@@ -3,9 +3,9 @@ import "electron";
 import "node:url";
 import "node:path";
 import "node:fs";
-import { Y as _, Z as i, _ as D } from "./main-CRN87OCo.js";
+import { Y, Z, _ } from "./main-BXV8i8Ul.js";
 export {
-  _ as MAIN_DIST,
-  i as RENDERER_DIST,
-  D as VITE_DEV_SERVER_URL
+  Y as MAIN_DIST,
+  Z as RENDERER_DIST,
+  _ as VITE_DEV_SERVER_URL
 };
