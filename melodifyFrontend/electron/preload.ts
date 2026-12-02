@@ -1,4 +1,5 @@
 import { ipcRenderer, contextBridge } from 'electron'
+import type { CloudPlaylist } from '../src/shared/cloudPlaylists'
 import type {
   DownloadRequest,
   DownloadResult,
@@ -8,6 +9,9 @@ import type {
   ImportProgress,
   ImportResult,
   LibrarySnapshot,
+  ListeningAccount,
+  ListeningEvent,
+  ListeningHistorySnapshot,
   MediaCommand,
   MediaControlState,
   PickFolderResult,
@@ -16,13 +20,23 @@ import type {
   SearchRequest,
   SearchResult,
   TrackPayload,
+  TrashLibraryTrackResult,
   YtDlpUpdateResult,
 } from '../src/shared/melodify'
 
 contextBridge.exposeInMainWorld('melodifyApi', {
+  loadListeningHistory: () => ipcRenderer.invoke('listening:load') as Promise<ListeningHistorySnapshot>,
+  recordListeningEvent: (videoUrl: string, account?: ListeningAccount) =>
+    ipcRenderer.invoke('listening:record', videoUrl, account) as Promise<ListeningHistorySnapshot>,
+  getPendingListeningEvents: (account: ListeningAccount) =>
+    ipcRenderer.invoke('listening:pending', account) as Promise<ListeningEvent[]>,
+  markListeningEventsSynced: (account: ListeningAccount, ids: string[]) =>
+    ipcRenderer.invoke('listening:mark-synced', account, ids) as Promise<void>,
   pickLibrary: () => ipcRenderer.invoke('library:pick-folder') as Promise<PickLibraryResult>,
   loadLastLibrary: () =>
     ipcRenderer.invoke('library:load-last') as Promise<LibrarySnapshot | null>,
+  trashLibraryTrack: (filePath: string, syncToCloud: boolean) =>
+    ipcRenderer.invoke('library:trash-track', filePath, syncToCloud) as Promise<TrashLibraryTrackResult>,
   loadLastDownloadFolder: () => ipcRenderer.invoke('library:load-last-download-folder') as Promise<string | null>,
   pickDownloadFolder: () => ipcRenderer.invoke('library:pick-download-folder') as Promise<PickFolderResult>,
   searchTracks: (request: SearchRequest) =>
@@ -42,6 +56,8 @@ contextBridge.exposeInMainWorld('melodifyApi', {
     ipcRenderer.invoke('playlists:save', folderPath, playlist) as Promise<Playlist>,
   deletePlaylist: (folderPath: string, playlistId: string) =>
     ipcRenderer.invoke('playlists:delete', folderPath, playlistId) as Promise<{ success: boolean }>,
+  restoreCloudPlaylists: (folderPath: string, playlists: CloudPlaylist[]) =>
+    ipcRenderer.invoke('playlists:restore-cloud', folderPath, playlists) as Promise<{ restored: number; playlists: Playlist[] }>,
   exportLibrary: () => ipcRenderer.invoke('library:export') as Promise<ExportResult>,
   importAnalyze: () => ipcRenderer.invoke('library:import-analyze') as Promise<ImportAnalysis>,
   importDownloadMissing: (

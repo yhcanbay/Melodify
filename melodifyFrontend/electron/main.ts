@@ -1,11 +1,15 @@
 import { spawn } from 'node:child_process'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { Dirent, promises as fs } from 'node:fs'
+import { constants, Dirent, promises as fs } from 'node:fs'
 import { parseFile, selectCover } from 'music-metadata'
 import { getFfmpegArgs, getNodeRuntimeArg, getYtDlpPath } from './tools'
 import { attachTaskbarMediaControls } from './taskbar'
+import { getLegacyYouTubeId, getWebpageUrl, getYouTubeId, readTrackTags, writeDownloadSourceTags } from './trackMetadata'
+import { ListeningHistory } from './listeningHistory'
+import { createPlaylistTrackResolver, parseCloudPlaylist } from '../src/shared/cloudPlaylists'
 import type {
   DownloadRequest,
   DownloadResult,
@@ -16,6 +20,7 @@ import type {
   ImportProgress,
   ImportResult,
   LibrarySnapshot,
+  ListeningAccount,
   MediaControlState,
   MusicTrack,
   PickFolderResult,
@@ -25,6 +30,7 @@ import type {
   SearchRequest,
   SearchResult,
   TrackPayload,
+  TrashLibraryTrackResult,
   YtDlpUpdateResult,
 } from '../src/shared/melodify'
 
@@ -168,11 +174,12 @@ function normalizeCookieBrowser(browserName?: string | null) {
   return SUPPORTED_COOKIE_BROWSERS.has(value) ? value : null
 }
 
-function runCommand(command: string, args: string[]) {
+function runCommand(command: string, args: string[], cwd?: string) {
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
       windowsHide: true,
+      cwd,
       env: {
         ...process.env,
         PYTHONUTF8: '1',
@@ -209,8 +216,8 @@ function runCommand(command: string, args: string[]) {
   })
 }
 
-async function runYtDlp(args: string[]) {
-  return runCommand(await getYtDlpPath(), ['--ignore-config', '--encoding', 'utf-8', ...args])
+async function runYtDlp(args: string[], cwd?: string) {
+  return runCommand(await getYtDlpPath(), ['--ignore-config', '--encoding', 'utf-8', ...args], cwd)
 }
 
 function getYouTubeWatchUrl(videoIdOrUrl: string) {
@@ -278,15 +285,24 @@ async function collectMusicFiles(rootFolder: string): Promise<MusicTrack[]> {
       }
 
       const extension = path.extname(entry.name)
-      const fileStat = await fs.stat(absolutePath)
+      const fileStat = await fs.stat(absolutePath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (!fileStat?.isFile()) continue
+      const { title, webpageUrl, ...tags } = await readTrackTags(absolutePath)
+      const legacyYouTubeId = webpageUrl ? undefined : getLegacyYouTubeId(entry.name)
 
       tracks.push({
+        ...tags,
         id: absolutePath,
-        title: path.basename(entry.name, extension),
+        title: title ?? path.basename(entry.name, extension),
         fileName: entry.name,
         filePath: absolutePath,
         extension: extension.replace(/^\./, '').toLowerCase(),
         modifiedTimeMs: fileStat.mtimeMs,
+        youtubeId: getYouTubeId(webpageUrl) ?? legacyYouTubeId,
+        webpageUrl: legacyYouTubeId ? getYouTubeWatchUrl(legacyYouTubeId) : webpageUrl,
       })
     }
   }
@@ -308,6 +324,46 @@ async function buildLibrarySnapshot(folderPath: string): Promise<LibrarySnapshot
     folderPath,
     tracks: await collectMusicFiles(folderPath),
   }
+}
+
+async function trashLibraryTrack(filePath: unknown, syncToCloud: boolean): Promise<TrashLibraryTrackResult> {
+  const { lastLibraryFolder } = await readState()
+  if (!lastLibraryFolder || typeof filePath !== 'string' || !path.isAbsolute(filePath)) {
+    throw new Error('Silinecek kitaplık parçası bulunamadı.')
+  }
+
+  const snapshot = await buildLibrarySnapshot(lastLibraryFolder)
+  const track = snapshot.tracks.find((entry) => entry.filePath === filePath)
+  if (!track) throw new Error('Dosya seçili kitaplıkta bulunamadı.')
+
+  const tracks = snapshot.tracks.filter((entry) => entry.filePath !== filePath)
+  const removedVideoId = syncToCloud && track.youtubeId && !tracks.some((entry) => entry.youtubeId === track.youtubeId)
+    ? track.youtubeId
+    : undefined
+  const root = await fs.realpath(lastLibraryFolder)
+  const target = path.join(root, path.relative(lastLibraryFolder, track.filePath))
+  const original = await fs.lstat(target)
+
+  const confirmation = await dialog.showMessageBox({
+    type: 'warning',
+    title: 'Parçayı sil',
+    message: `“${track.fileName}” çöp kutusuna taşınsın mı?`,
+    detail: removedVideoId ? 'Parçanın bulut kitaplığındaki kaydı da kaldırılacak.' : track.filePath,
+    buttons: ['Vazgeç', 'Çöp kutusuna taşı'],
+    cancelId: 0,
+    defaultId: 0,
+  })
+  if (confirmation.response !== 1) return { canceled: true }
+
+  const current = await fs.lstat(target)
+  if (!current.isFile() || current.dev !== original.dev || current.ino !== original.ino ||
+      current.mtimeMs !== original.mtimeMs || current.mtimeMs !== track.modifiedTimeMs ||
+      await fs.realpath(target) !== target || (await readState()).lastLibraryFolder !== lastLibraryFolder) {
+    throw new Error('Dosya veya kitaplık değişti. Kitaplığı yenileyip tekrar dene.')
+  }
+
+  await shell.trashItem(target)
+  return { canceled: false, snapshot: { ...snapshot, tracks }, removedVideoId }
 }
 
 async function loadLastLibrarySnapshot(): Promise<LibrarySnapshot | null> {
@@ -417,16 +473,75 @@ async function searchWithYtDlp(request: SearchRequest): Promise<SearchResult[]> 
     })
 }
 
+const DOWNLOAD_INFO_FIELDS = [
+  'title', 'id', 'webpage_url', 'track', 'artist', 'artists', 'album', 'album_artist', 'album_artists',
+  'album_type', 'track_number', 'disc_number', 'composer', 'composers', 'creator', 'creators', 'genre', 'genres',
+  'channel', 'channel_id', 'channel_url', 'uploader', 'uploader_id', 'uploader_url', 'upload_date',
+  'release_date', 'release_year', 'license', 'language', 'categories', 'tags', 'thumbnail', 'duration',
+  'availability', 'view_count', 'like_count', 'comment_count',
+].join(',')
+
+function getDownloadFileStem(title: string) {
+  const safeTitle = title.normalize('NFC').replace(/[\p{Cc}<>:"/\\|?*]/gu, '_')
+  let stem = ''
+  let byteLength = 0
+  for (const character of safeTitle.replace(/^[.\s]+|[.\s]+$/g, '')) {
+    byteLength += Buffer.byteLength(character)
+    if (byteLength > 220) break
+    stem += character
+  }
+
+  stem = stem.replace(/[.\s]+$/g, '') || 'Başlıksız parça'
+  return /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(stem) ? `_${stem}` : stem
+}
+
+async function publishDownload(stagedPath: string, folderPath: string, title: string, webpageUrl: string) {
+  const stem = getDownloadFileStem(title)
+  const youtubeId = getYouTubeId(webpageUrl)
+  let canLink = true
+
+  for (let index = 0; ; index++) {
+    const fileName = index === 0 ? `${stem}.mp3` : `${stem}_${index}.mp3`
+    const outputPath = path.join(folderPath, fileName)
+    try {
+      if (canLink) {
+        try {
+          await fs.link(stagedPath, outputPath)
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException
+          if (!code || !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(code)) throw error
+          canLink = false
+        }
+      }
+
+      if (!canLink) await fs.copyFile(stagedPath, outputPath, constants.COPYFILE_EXCL)
+      return { fileName, outputPath }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+
+      const existing = await fs.lstat(outputPath).catch(() => null)
+      if (!existing?.isFile()) continue
+
+      const { webpageUrl: existingUrl } = await readTrackTags(outputPath)
+      if (existingUrl === webpageUrl || (youtubeId && getYouTubeId(existingUrl) === youtubeId)) {
+        return { fileName, outputPath }
+      }
+    }
+  }
+}
+
 async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResult> {
   const downloadFolderPath = normalizeDownloadFolder(request.downloadFolderPath)
   const cookiesBrowser = normalizeCookieBrowser(request.cookiesFromBrowser)
-  await fs.mkdir(downloadFolderPath, { recursive: true })
 
   const args = [
     ...getFfmpegArgs(),
     '--no-js-runtimes',
     '--js-runtimes',
     getNodeRuntimeArg(),
+    '--no-playlist',
+    '--playlist-items',
+    '1',
     '--no-warnings',
     '--newline',
     '--extract-audio',
@@ -438,25 +553,39 @@ async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResu
     '--convert-thumbnails',
     'jpg',
     '--embed-metadata',
-    '--restrict-filenames',
-    '--paths',
-    `home:${downloadFolderPath}`,
+    '--parse-metadata',
+    'title:(?s)(?P<meta_title>.+)',
+    '--parse-metadata',
+    '%(artists,artist|)l:(?P<meta_artist>.*)',
+    '--parse-metadata',
+    '%(release_date,release_year,upload_date|)s:(?P<meta_date>.*)',
+    '--postprocessor-args',
+    'Metadata+ffmpeg_o:-id3v2_version 3',
     '--output',
-    '%(title)s [%(id)s].%(ext)s',
+    'audio.%(ext)s',
     '--print',
-    'after_move:filepath',
+    `after_move:%(.{${DOWNLOAD_INFO_FIELDS}})j`,
   ]
 
   if (cookiesBrowser) {
     args.push('--cookies-from-browser', cookiesBrowser)
   }
 
-  args.push(request.webpageUrl)
-
-  let stdout: string
+  await fs.mkdir(downloadFolderPath, { recursive: true })
+  const workingFolder = await fs.mkdtemp(path.join(downloadFolderPath, '.melodify-download-'))
   try {
-    const result = await runYtDlp(args)
-    stdout = result.stdout
+    const { stdout } = await runYtDlp([...args, '--', request.webpageUrl], workingFolder)
+    const infoJson = stdout.trim()
+    if (!infoJson) throw new Error('İndirme tamamlandı ancak MP3 dosyası bulunamadı.')
+
+    const info = JSON.parse(infoJson) as Record<string, unknown>
+    const title = typeof info.title === 'string' && info.title.trim() ? info.title : 'Başlıksız parça'
+    const webpageUrl = getWebpageUrl(info.webpage_url) ?? getWebpageUrl(request.webpageUrl)
+    if (!webpageUrl) throw new Error('İndirilen parçanın kaynak bağlantısı bulunamadı.')
+
+    const taggedPath = path.join(workingFolder, 'tagged.mp3')
+    await writeDownloadSourceTags(path.join(workingFolder, 'audio.mp3'), taggedPath, webpageUrl, info)
+    return await publishDownload(taggedPath, downloadFolderPath, title, webpageUrl)
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error)
     if (errorMsg.includes('Failed to decrypt with DPAPI')) {
@@ -470,27 +599,11 @@ async function downloadWithYtDlp(request: DownloadRequest): Promise<DownloadResu
       )
     }
     throw error
+  } finally {
+    await fs.rm(workingFolder, { recursive: true, force: true }).catch((error: unknown) => {
+      console.warn('Geçici indirme klasörü temizlenemedi.', error)
+    })
   }
-
-  const outputLines = stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-  const lastOutputLine = outputLines[outputLines.length - 1]
-
-  if (!lastOutputLine) {
-    throw new Error('Yukleme tamamlandi ama cikis dosyasi bulunamadi.')
-  }
-
-  return {
-    fileName: path.basename(lastOutputLine),
-    outputPath: lastOutputLine,
-  }
-}
-
-function extractYouTubeId(fileName: string): string | null {
-  const match = fileName.match(/\[([^\]]+)\]\.[^.]+$/)
-  return match ? match[1] : null
 }
 
 async function exportLibrary(): Promise<ExportResult> {
@@ -506,17 +619,13 @@ async function exportLibrary(): Promise<ExportResult> {
     version: '1.0',
     exportedAt: new Date().toISOString(),
     sourcePlatform: process.platform,
-    tracks: tracks.map((track) => {
-      const youtubeId = extractYouTubeId(track.fileName)
-
-      return {
-        title: track.title,
-        fileName: track.fileName,
-        extension: track.extension,
-        youtubeId,
-        webpageUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : null,
-      }
-    }),
+    tracks: tracks.map((track) => ({
+      title: track.title,
+      fileName: track.fileName,
+      extension: track.extension,
+      youtubeId: track.youtubeId ?? null,
+      webpageUrl: track.webpageUrl ?? null,
+    })),
   }
 
   const saveResult = await dialog.showSaveDialog({
@@ -554,29 +663,36 @@ async function analyzeImport(): Promise<ImportAnalysis> {
   const raw = await fs.readFile(openResult.filePaths[0], 'utf8')
   const data = JSON.parse(raw) as ExportedLibrary
 
-  if (!data.version || !Array.isArray(data.tracks)) {
+  if (!data?.version || !Array.isArray(data.tracks) || data.tracks.some((track) =>
+    !track || typeof track.fileName !== 'string' || typeof track.title !== 'string',
+  )) {
     throw new Error('Geçersiz kütüphane dosyası formatı.')
   }
 
   const existingTracks = await collectMusicFiles(state.lastLibraryFolder)
   const existingFileNames = new Set(existingTracks.map((track) => track.fileName.toLowerCase()))
-  const existingYouTubeIds = new Set(
-    existingTracks
-      .map((track) => extractYouTubeId(track.fileName))
-      .filter((id): id is string => id !== null),
-  )
+  const existingYouTubeIds = new Set(existingTracks.flatMap((track) => track.youtubeId ?? []))
 
   const missing: ExportedTrack[] = []
   let found = 0
 
   for (const track of data.tracks) {
-    const fileNameMatch = existingFileNames.has(track.fileName.toLowerCase())
-    const idMatch = track.youtubeId ? existingYouTubeIds.has(track.youtubeId) : false
+    const webpageUrl = getWebpageUrl(track.webpageUrl)
+    const youtubeId = getYouTubeId(webpageUrl)
+      ?? (typeof track.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(track.youtubeId) ? track.youtubeId : undefined)
+      ?? getLegacyYouTubeId(track.fileName)
+    const matches = youtubeId
+      ? existingYouTubeIds.has(youtubeId)
+      : existingFileNames.has(track.fileName.toLowerCase())
 
-    if (fileNameMatch || idMatch) {
+    if (matches) {
       found++
     } else {
-      missing.push(track)
+      missing.push({
+        ...track,
+        youtubeId: youtubeId ?? null,
+        webpageUrl: webpageUrl ?? (youtubeId ? getYouTubeWatchUrl(youtubeId) : null),
+      })
     }
   }
 
@@ -786,10 +902,6 @@ async function getTracksCovers(filePaths: string[]): Promise<Record<string, stri
 const PLAYLISTS_DIR_NAME = 'melodify-playlists'
 const PLAYLISTS_FILE_NAME = 'melodify-playlists.json'
 
-function sanitizeFileName(name: string): string {
-  return name.replace(/[<>:"/\\|?*]/g, '_').trim() || 'playlist'
-}
-
 type RawPlaylistTrack = {
   filePath?: unknown
   relativePath?: unknown
@@ -797,6 +909,7 @@ type RawPlaylistTrack = {
   title?: unknown
   extension?: unknown
   addedAt?: unknown
+  youtubeId?: unknown
 }
 
 type RawPlaylistData = {
@@ -820,7 +933,7 @@ function normalizePlaylist(rawPlaylist: RawPlaylistData, folderPath: string): Pl
       }
     } else if (typeof item.relativePath === 'string' && item.relativePath.trim()) {
       resolvedPath = path.resolve(folderPath, item.relativePath)
-    } else if (typeof item.fileName === 'string' && item.fileName.trim()) {
+    } else if (item.filePath !== '' && typeof item.fileName === 'string' && item.fileName.trim()) {
       resolvedPath = path.resolve(folderPath, item.fileName)
     }
 
@@ -833,6 +946,8 @@ function normalizePlaylist(rawPlaylist: RawPlaylistData, folderPath: string): Pl
           ? item.extension
           : path.extname(resolvedPath).replace(/^\./, '').toLowerCase(),
       addedAt: typeof item.addedAt === 'string' ? item.addedAt : undefined,
+      youtubeId: typeof item.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(item.youtubeId)
+        ? item.youtubeId : undefined,
     }
   })
 
@@ -879,6 +994,7 @@ async function loadPlaylistsFromFolder(folderPath: string): Promise<Playlist[]> 
   // 2. Check if melodify-playlists directory exists
   try {
     if (await pathExists(playlistsDir)) {
+      const directoryIds = new Set<string>()
       const entries = await fs.readdir(playlistsDir, { withFileTypes: true })
       for (const entry of entries) {
         if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
@@ -886,7 +1002,12 @@ async function loadPlaylistsFromFolder(folderPath: string): Promise<Playlist[]> 
             const raw = await fs.readFile(path.join(playlistsDir, entry.name), 'utf8')
             const parsed = JSON.parse(raw)
             if (parsed && parsed.id && parsed.name) {
-              playlistsMap.set(parsed.id, normalizePlaylist(parsed, folderPath))
+              const playlist = normalizePlaylist(parsed, folderPath)
+              const previous = playlistsMap.get(playlist.id)
+              if (!directoryIds.has(playlist.id) || !previous || Date.parse(playlist.updatedAt) >= Date.parse(previous.updatedAt)) {
+                playlistsMap.set(playlist.id, playlist)
+              }
+              directoryIds.add(playlist.id)
             }
           } catch (fileErr) {
             console.error(`Calma listesi dosyasi okunamadi: ${entry.name}`, fileErr)
@@ -908,7 +1029,55 @@ async function loadPlaylistsFromFolder(folderPath: string): Promise<Playlist[]> 
   return result
 }
 
-async function savePlaylistToFolder(folderPath: string, playlist: Playlist): Promise<Playlist> {
+let playlistOperations = Promise.resolve()
+
+function runPlaylistOperation<T>(operation: () => Promise<T>) {
+  const result = playlistOperations.then(operation)
+  playlistOperations = result.then(() => undefined, () => undefined)
+  return result
+}
+
+async function writePlaylistJson(filePath: string, data: unknown) {
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`
+  await fs.writeFile(temporaryPath, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'wx' })
+  try {
+    await fs.rename(temporaryPath, filePath)
+  } finally {
+    await fs.unlink(temporaryPath).catch(() => undefined)
+  }
+}
+
+async function playlistFilesForId(directory: string, playlistId: string) {
+  const entries = await fs.readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+  const matches: string[] = []
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue
+    const file = path.join(directory, entry.name)
+    const raw = await fs.readFile(file, 'utf8')
+    try {
+      if (String(JSON.parse(raw)?.id) === playlistId) matches.push(file)
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+  }
+  return matches
+}
+
+function portablePlaylist(playlist: Playlist, folderPath: string): Playlist {
+  return {
+    ...playlist,
+    tracks: playlist.tracks.map((track) => ({
+      ...track,
+      filePath: (path.isAbsolute(track.filePath) ? path.relative(folderPath, track.filePath) : track.filePath)
+        .replace(/\\/g, '/'),
+    })),
+  }
+}
+
+async function savePlaylistToFolder(folderPath: string, playlist: Playlist, preserveUpdatedAt = false): Promise<Playlist> {
   if (!folderPath) {
     throw new Error('Kutuphane klasoru belirtilmedi.')
   }
@@ -916,71 +1085,30 @@ async function savePlaylistToFolder(folderPath: string, playlist: Playlist): Pro
   const playlistsDir = path.join(folderPath, PLAYLISTS_DIR_NAME)
   await fs.mkdir(playlistsDir, { recursive: true })
 
-  const now = new Date().toISOString()
   const cleanId = String(playlist.id || `pl_${Date.now()}`)
-  const updatedPlaylist: Playlist = {
+  const allPlaylists = await loadPlaylistsFromFolder(folderPath)
+  const previous = allPlaylists.find((item) => item.id === cleanId)
+  const previousTime = Date.parse(previous?.updatedAt ?? '') || 0
+  const now = new Date(Math.max(Date.now(), previousTime + 1)).toISOString()
+  const updatedPlaylist = portablePlaylist({
     ...playlist,
     id: cleanId,
     createdAt: playlist.createdAt || now,
-    updatedAt: now,
-    tracks: (playlist.tracks || []).map((t) => {
-      let rel = ''
-      if (t.filePath && path.isAbsolute(t.filePath)) {
-        rel = path.relative(folderPath, t.filePath).replace(/\\/g, '/')
-      } else if (t.filePath) {
-        rel = t.filePath.replace(/\\/g, '/')
-      }
-      return {
-        ...t,
-        filePath: rel || t.fileName,
-      }
-    }),
-  }
-
-  // Remove previous files with this id if name changed
-  try {
-    const existingFiles = await fs.readdir(playlistsDir)
-    for (const f of existingFiles) {
-      if (f.endsWith(`${cleanId}.json`) || f === `${cleanId}.json`) {
-        await fs.unlink(path.join(playlistsDir, f)).catch(() => {})
-      }
+    updatedAt: preserveUpdatedAt ? playlist.updatedAt : now,
+    tracks: playlist.tracks || [],
+  }, folderPath)
+  const oldFiles = await playlistFilesForId(playlistsDir, cleanId)
+  const name = Array.from(getDownloadFileStem(playlist.name || 'playlist')).slice(0, 40).join('')
+  const idHash = createHash('sha256').update(cleanId).digest('hex')
+  const filePath = path.join(playlistsDir, `${name}_${idHash}.json`)
+  await writePlaylistJson(filePath, updatedPlaylist)
+  const portableAll = [updatedPlaylist, ...allPlaylists.filter((item) => item.id !== cleanId)]
+    .map((item) => portablePlaylist(item, folderPath))
+  await writePlaylistJson(path.join(folderPath, PLAYLISTS_FILE_NAME), portableAll)
+  for (const oldFile of oldFiles) {
+    if (process.platform === 'win32' ? oldFile.toLowerCase() !== filePath.toLowerCase() : oldFile !== filePath) {
+      await fs.unlink(oldFile)
     }
-  } catch (_error) {
-    // Ignore cleanup error
-  }
-
-  const safeName = sanitizeFileName(playlist.name || 'playlist')
-  const fileName = `${safeName}_${cleanId}.json`
-  await fs.writeFile(path.join(playlistsDir, fileName), JSON.stringify(updatedPlaylist, null, 2), 'utf8')
-
-  // Synchronize melodify-playlists.json in folderPath
-  try {
-    const allPlaylists = await loadPlaylistsFromFolder(folderPath)
-    const idx = allPlaylists.findIndex((p) => p.id === cleanId)
-    if (idx >= 0) {
-      allPlaylists[idx] = updatedPlaylist
-    } else {
-      allPlaylists.unshift(updatedPlaylist)
-    }
-
-    const portableAll = allPlaylists.map((pl) => ({
-      ...pl,
-      tracks: pl.tracks.map((tr) => ({
-        ...tr,
-        filePath:
-          tr.filePath && path.isAbsolute(tr.filePath)
-            ? path.relative(folderPath, tr.filePath).replace(/\\/g, '/')
-            : tr.filePath || tr.fileName,
-      })),
-    }))
-
-    await fs.writeFile(
-      path.join(folderPath, PLAYLISTS_FILE_NAME),
-      JSON.stringify(portableAll, null, 2),
-      'utf8',
-    )
-  } catch (err) {
-    console.error('melodify-playlists.json guncellenemedi:', err)
   }
 
   return normalizePlaylist(updatedPlaylist, folderPath)
@@ -991,42 +1119,43 @@ async function deletePlaylistFromFolder(folderPath: string, playlistId: string):
     return { success: false }
   }
 
-  const playlistsDir = path.join(folderPath, PLAYLISTS_DIR_NAME)
-
-  // 1. Delete from directory
-  try {
-    if (await pathExists(playlistsDir)) {
-      const files = await fs.readdir(playlistsDir)
-      for (const f of files) {
-        if (f.endsWith(`${playlistId}.json`) || f === `${playlistId}.json`) {
-          await fs.unlink(path.join(playlistsDir, f)).catch(() => {})
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Calma listesi dosyasi silinemedi:', err)
-  }
-
-  // 2. Update root melodify-playlists.json
-  try {
-    const singleFilePath = path.join(folderPath, PLAYLISTS_FILE_NAME)
-    if (await pathExists(singleFilePath)) {
-      const raw = await fs.readFile(singleFilePath, 'utf8')
-      const parsed = JSON.parse(raw) as unknown
-      const parsedObj = parsed as { playlists?: unknown } | null
-      const list: RawPlaylistData[] = Array.isArray(parsed)
-        ? (parsed as RawPlaylistData[])
-        : Array.isArray(parsedObj?.playlists)
-          ? (parsedObj?.playlists as RawPlaylistData[])
-          : []
-      const filtered = list.filter((p) => String(p.id) !== String(playlistId))
-      await fs.writeFile(singleFilePath, JSON.stringify(filtered, null, 2), 'utf8')
-    }
-  } catch (err) {
-    console.error('melodify-playlists.json guncellenemedi:', err)
+  const entries = await playlistFilesForId(path.join(folderPath, PLAYLISTS_DIR_NAME), playlistId)
+  const remaining = (await loadPlaylistsFromFolder(folderPath))
+    .filter((playlist) => playlist.id !== playlistId)
+    .map((playlist) => portablePlaylist(playlist, folderPath))
+  await writePlaylistJson(path.join(folderPath, PLAYLISTS_FILE_NAME), remaining)
+  for (const entry of entries) {
+    await fs.unlink(entry)
   }
 
   return { success: true }
+}
+
+async function restoreCloudPlaylists(folderPath: unknown, payload: unknown) {
+  const { lastLibraryFolder } = await readState()
+  if (typeof folderPath !== 'string' || folderPath !== lastLibraryFolder || !await pathExists(folderPath)) {
+    throw new Error('Geri yüklemek için bir kitaplık klasörü seç.')
+  }
+  if (!Array.isArray(payload)) throw new Error('Bulut çalma listeleri geçersiz.')
+
+  const incoming = payload.map(parseCloudPlaylist)
+  const local = new Map((await loadPlaylistsFromFolder(folderPath)).map((playlist) => [playlist.id, playlist]))
+  const resolve = createPlaylistTrackResolver(await collectMusicFiles(folderPath))
+  let restored = 0
+  for (const playlist of incoming) {
+    const existing = local.get(playlist.id)
+    if (existing && Date.parse(existing.updatedAt) >= Date.parse(playlist.updatedAt)) continue
+
+    const tracks = playlist.tracks.map((track) => {
+      const match = resolve(track)
+      return { ...track, filePath: match?.filePath ?? '', youtubeId: match?.youtubeId ?? track.youtubeId }
+    })
+    const saved = await savePlaylistToFolder(folderPath, { ...playlist, tracks }, true)
+    local.set(saved.id, saved)
+    restored++
+  }
+
+  return { restored, playlists: await loadPlaylistsFromFolder(folderPath) }
 }
 
 function createWindow() {
@@ -1088,25 +1217,42 @@ app.on('second-instance', () => {
 })
 
 function registerIpcHandlers() {
+  const listeningHistory = new ListeningHistory(path.join(app.getPath('userData'), 'melodify-listening-history.json'))
+  ipcMain.handle('listening:load', () => listeningHistory.load())
+  ipcMain.handle('listening:record', (_event, videoUrl: string, account?: ListeningAccount) =>
+    listeningHistory.record(videoUrl, account),
+  )
+  ipcMain.handle('listening:pending', (_event, account: ListeningAccount) => listeningHistory.pending(account))
+  ipcMain.handle('listening:mark-synced', (_event, account: ListeningAccount, ids: string[]) =>
+    listeningHistory.markSynced(account, ids),
+  )
   ipcMain.handle('library:pick-folder', async () => pickMusicFolder())
   ipcMain.handle('library:load-last', async () => loadLastLibrarySnapshot())
+  ipcMain.handle('library:trash-track', (event, filePath: unknown, syncToCloud: unknown) => {
+    if (!win || event.sender !== win.webContents) throw new Error('Geçersiz kitaplık isteği.')
+    return trashLibraryTrack(filePath, syncToCloud === true)
+  })
   ipcMain.handle('library:load-last-download-folder', async () => loadLastDownloadFolder())
   ipcMain.handle('library:pick-download-folder', async () => pickDownloadFolder())
   ipcMain.handle('library:load-track-payload', async (_event, filePath: string) => loadTrackPayload(filePath))
   ipcMain.handle('library:load-track-cover', async (_event, filePath: string) => getTrackCover(filePath))
   ipcMain.handle('library:load-tracks-covers', async (_event, filePaths: string[]) => getTracksCovers(filePaths))
-  ipcMain.handle('playlists:load-all', async (_event, folderPath?: string) => {
+  ipcMain.handle('playlists:load-all', (_event, folderPath?: string) => runPlaylistOperation(async () => {
     const targetFolder = folderPath || (await readState()).lastLibraryFolder
     if (!targetFolder) return []
     return loadPlaylistsFromFolder(targetFolder)
-  })
-  ipcMain.handle('playlists:save', async (_event, folderPath: string, playlist: Playlist) => {
+  }))
+  ipcMain.handle('playlists:save', (_event, folderPath: string, playlist: Playlist) => runPlaylistOperation(async () => {
     const targetFolder = folderPath || (await readState()).lastLibraryFolder
     return savePlaylistToFolder(targetFolder!, playlist)
-  })
-  ipcMain.handle('playlists:delete', async (_event, folderPath: string, playlistId: string) => {
+  }))
+  ipcMain.handle('playlists:delete', (_event, folderPath: string, playlistId: string) => runPlaylistOperation(async () => {
     const targetFolder = folderPath || (await readState()).lastLibraryFolder
     return deletePlaylistFromFolder(targetFolder!, playlistId)
+  }))
+  ipcMain.handle('playlists:restore-cloud', (event, folderPath: unknown, payload: unknown) => {
+    if (!win || event.sender !== win.webContents) throw new Error('Geçersiz kitaplık isteği.')
+    return runPlaylistOperation(() => restoreCloudPlaylists(folderPath, payload))
   })
   ipcMain.handle('library:export', async () => exportLibrary())
   ipcMain.handle('library:import-analyze', async () => analyzeImport())

@@ -5,11 +5,39 @@ export type MusicTrack = {
   filePath: string
   extension: string
   modifiedTimeMs: number
+  artist?: string
+  album?: string
+  albumArtist?: string
+  genres?: string[]
+  composers?: string[]
+  year?: number
+  youtubeId?: string
+  webpageUrl?: string
 }
 
 export type LibrarySnapshot = {
   folderPath: string
   tracks: MusicTrack[]
+}
+
+export type TrashLibraryTrackResult =
+  | { canceled: true }
+  | { canceled: false; snapshot: LibrarySnapshot; removedVideoId?: string }
+
+export type ListeningEvent = {
+  id: string
+  videoUrl: string
+  playedAt: string
+}
+
+export type ListeningHistorySnapshot = {
+  total: number
+  recent: ListeningEvent[]
+}
+
+export type ListeningAccount = {
+  projectUrl: string
+  userId: string
 }
 
 export type SearchResult = {
@@ -122,6 +150,7 @@ export type PlaylistTrack = {
   title: string
   extension?: string
   addedAt?: string
+  youtubeId?: string
 }
 
 export type Playlist = {

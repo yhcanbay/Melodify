@@ -2,13 +2,17 @@
 
 Bu dosya `melodifyFrontend/` ve altındaki çalışmalar için geçerlidir. Komutları aksi belirtilmedikçe bu klasörde çalıştır. Projenin mevcut davranışını koruyarak istenen değişikliğe odaklan; bu rehberde belirtilen geliştirme alanları kendiliğinden yeniden yazım talimatı değildir.
 
+## Mobil geliştirme planı
+
+Mobil geliştirme görevlerinde önce [kalıcı Android geliştirme planını](MOBILE_PLAN.md) ve ilerleme kaydını oku. Kullanıcıyla netleştirilen hedefler, uygulama sırası, gerçek cihaz indirme doğrulaması ve kabul koşulları bu belgede tutulur. Mevcut kodu kontrol ederek kullanıcının istediği aşamadan devam et; tamamlanan işleri ve gerçekten yapılan doğrulamaları planın ilerleme kaydına işle. Planı okumak bütün aşamaları kendiliğinden uygulama talimatı değildir; kullanıcının güncel kapsamı ve sonraki kararları önceliklidir.
+
 ## Projenin amacı ve teknolojiler
 
 Melodify, yerel müzikleri çevrimdışı çalan, çalma listeleri yöneten ve YouTube üzerinden arama/indirme yapabilen bir masaüstü uygulamasıdır. Bu klasör hem arayüzü hem Electron uygulama katmanını içerir; ayrı bir HTTP backend gerektirmez.
 
 - Arayüz: React 18, TypeScript 5, Vite 5; düz CSS ve yerel SVG ikonları.
 - Masaüstü: Electron 30; derleme entegrasyonu `vite-plugin-electron/simple`.
-- Mobil başlangıç: Capacitor 8.5.3, Android API 24+; ayrı Vite girişi ve native Android kaynakları. Kurulum ayrıntıları `MOBILE.md` içindedir. Şimdilik yalnızca karşılama ekranı vardır.
+- Mobil temel: Capacitor 8.5.3, Kotlin 2.2.10, Android API 24+; ayrı Vite girişi, dört ana sekme/Ayarlar iskeleti, tipli platform adaptörleri ve beş kayıtlı native eklenti. Özellikler ve doğrulama durumu `MOBILE_PLAN.md`, kurulum ayrıntıları `MOBILE.md` içindedir.
 - Medya: HTML `<audio>`, kapak okuma için `music-metadata`, arama/indirme için yt-dlp, dönüştürme için FFmpeg/ffprobe.
 - Paket yöneticisi: npm ve `package-lock.json`. Bağımlılık değişikliklerinde kilit dosyasını da güncelle.
 - Dağıtım hedefi: Windows x64, portable ve NSIS kurulum paketi. Yapılandırmada macOS/Linux hedefleri bulunsa da mevcut paketleme betikleri Windows x64 gerektirir.
@@ -21,10 +25,12 @@ Kesin bağımlılık sürümleri için `package.json` ve `package-lock.json`, da
 | Yol | Sorumluluk |
 | --- | --- |
 | `src/main.tsx` | React giriş noktası ve genel stil yüklemesi. |
-| `mobile/index.html`, `mobile/src/` | Electron köprüsünden bağımsız mobil başlangıç girişi. |
+| `mobile/index.html`, `mobile/src/` | Electron köprüsünden bağımsız mobil uygulama; app, components, features, platform ve styles katmanları. |
+| `src/shared/mobile.ts` | Masaüstü dosya yollarından bağımsız mobil kimlik, content URI, durum ve komut sözleşmeleri. |
 | `capacitor.config.ts`, `vite.mobile.config.ts`, `tsconfig.mobile.json` | Android kimliği ve ayrı mobil web derlemesi. |
 | `android/` | Sürüm kontrolünde tutulan native Android projesi ve Gradle wrapper. |
 | `scripts/android.mjs`, `MOBILE.md` | JDK/SDK denetimi, Android komutları ve mobil kurulum rehberi. |
+| `MOBILE_PLAN.md` | Kalıcı mobil geliştirme planı, kullanıcı kararları, aşamalar, kabul koşulları ve ilerleme kaydı. |
 | `src/App.tsx` | Sekmeler, kitaplık, kuyruk, oynatıcı, arama/indirme, çalma listeleri ve içe/dışa aktarma arayüzü. |
 | `src/App.css` | Ortak bileşenler ve temel yerleşim stilleri. |
 | `src/Studio.css` | Melodify Studio paleti, ekran düzenleri, etkileşimler ve responsive tema; App.css sonrasında yüklenir. |
@@ -36,6 +42,9 @@ Kesin bağımlılık sürümleri için `package.json` ve `package-lock.json`, da
 | `src/index.css` | Kök boyutlandırma, yazı tipi ve genel sayfa stilleri. |
 | `src/shared/melodify.ts` | Renderer ile Electron arasında kullanılan veri tipleri. |
 | `electron/main.ts` | Pencere yaşam döngüsü, IPC işleyicileri, dosya sistemi, diyaloglar, kütüphane, playlist ve medya işlemleri. |
+| `electron/listeningHistory.ts`, `src/useListeningHistory.ts` | Yerel dinleme kayıtları ve hesap bazlı Supabase gönderimi. |
+| `src/useCloudLibrary.ts`, `supabase/migrations/` | YouTube kitaplığını hesap bazında saklama, geri yükleme ve silme. |
+| `src/useCloudPlaylists.ts`, `src/shared/cloudPlaylists.ts` | Çalma listesi yedekleme ve taşınabilir parça eşleştirme. |
 | `electron/taskbar.ts` | Windows küçük pencere önizlemesindeki medya düğmeleri; Koffi ile TaskbarButtonCreated bildirimi kaydı, pencere başına hazır olma durumu ve sistem temasına uygun ikonlar. |
 | `electron/preload.ts` | `contextBridge` ile sunulan `window.melodifyApi` köprüsü. |
 | `electron/electron-env.d.ts` | `Window.melodifyApi` ve Electron ortam tipleri. |
@@ -60,9 +69,13 @@ Node.js 22 veya üzerini kullan; Windows araç hazırlama betiği paketlenecek N
 | `npm run build:app` | TypeScript kontrolünden sonra Vite ile renderer, main ve preload kodunu derler. EXE üretmez. |
 | `npm run dev:mobile` | Mobil web başlangıcını 127.0.0.1:5174 üzerinde sunar; Electron başlatmaz. |
 | `npm run build:mobile` | Mobil TypeScript kontrolü ve `dist-mobile/` web derlemesi. |
+| `npm run test:mobile` | Node.js 22.18+ ile mobil gezinme, durum doğrulaması/yenilemesi ve native abonelik yaşam döngüsü kontrolleri. |
+| `npm run check:mobile-ui` | Mobil derleme ve gizli Electron test penceresinde gezinme, tema kalıcılığı ve küçük ekran kontrolleri; telefona erişmez. |
 | `npm run android:doctor` | JDK 21, Android SDK Platform 36, adb ve Build-Tools denetimi. |
 | `npm run android:sync` | Mobil web derlemesi ve Capacitor Android senkronizasyonu. |
 | `npm run android:build` | Senkronizasyon ve Gradle 8.14.3 wrapper ile debug APK üretimi. |
+| `npm run android:test` | Kotlin saf kuralları ve indirme girdi doğrulamalarını JUnit ile çalıştırır. |
+| `npm run android:check-bridge -- <seri-no> --library-test` | Kullanıcının seçtiği kitaplıkta tarama, kimlik, arama ve gerçek kapak okuması; dosya silmez/ayar değiştirmez. |
 | `npm run android:open` / `npm run android:run` | Android Studio'da açma / bağlı cihaz veya emülatöre yükleme. |
 | `npm run check:taskbar` | build:app sonrasında Windows'ta gerçek TaskbarButtonCreated bildirimi öncesinde sıfır kayıt yapıldığını, WM_COMMAND/oynatıcı IPC'sini ve gizle/göster sonrasında yeniden kurulumu doğrular. Fareyle açılan önizlemenin görünürlüğü ayrıca kontrol edilmelidir. |
 | `npm run generate:icons` | public/melodify-icon.svg kaynağından public/ ve build/ simgelerini gizli Electron penceresinde yeniler. |
@@ -76,12 +89,12 @@ PowerShell betik çalıştırma ilkesi `npm` çağrısını engellerse aynı kom
 
 Kod değişikliklerinde lint ve TypeScript kontrolünü çalıştır. Derleme, IPC veya bağımlılık değişikliklerinde ayrıca `build:app` ile entegrasyonu doğrula. EXE paketlemeyi dağıtım/paketleme değişikliklerinde yap; rutin arayüz değişiklikleri için `npm run build` gereksiz araç hazırlığı ve paketleme başlatır. Yalnızca dokümantasyon değişikliklerinde ilgili dosya, yol ve komutların doğrulanması yeterlidir.
 
-Genel otomatik test altyapısı veya `npm test` betiği yoktur. Görev çubuğu için `check:taskbar` odaklı bir Windows regresyon kontrolü vardır; geçici profil ve sessiz test sesi kullanır. Çalıştırmadığın testleri başarılı olarak raporlama. Diğer davranış değişikliklerini aşağıdaki ilgili manuel senaryolarla doğrula; yeni test altyapısını ihtiyaç ve görev kapsamına göre değerlendir.
+Genel bir `npm test` betiği yoktur. Mobilde `test:mobile` ve `check:mobile-ui`, görev çubuğunda `check:taskbar` odaklı regresyon kontrolleridir. Arayüz kontrolü mevcut Electron bağımlılığını ve `.cache/` altındaki test profilini kullanır; mobil uygulama paketine Electron eklemez. Çalıştırmadığın testleri başarılı olarak raporlama. Diğer davranış değişikliklerini aşağıdaki ilgili manuel senaryolarla doğrula; yeni test altyapısını ihtiyaç ve görev kapsamına göre değerlendir.
 
 ## Katman sınırları ve kod kuralları
 
 - Renderer, dosya sistemi/alt süreç/native diyalog işlemlerini `window.melodifyApi` üzerinden ister. React bileşenlerine doğrudan Node.js veya Electron erişimi ekleme.
-- Bu Electron köprüsü masaüstüne aittir. Mobil girişte `window.melodifyApi` kullanma; Android native özellikleri sonraki aşamada Capacitor adaptörlerine bağlanacaktır. Mobil pakete Electron, Koffi veya Windows araçlarını dahil etme.
+- Bu Electron köprüsü masaüstüne aittir. Mobil girişte `window.melodifyApi` kullanma; Android özelliklerini `mobile/src/platform/` içindeki tipli Capacitor adaptörlerine bağla. Mobil pakete Electron, Koffi veya Windows araçlarını dahil etme. Native `getSnapshot` yanıtlarını, protokol sürümünü ve yeni komut girdilerini çalışma zamanında doğrula.
 - `BrowserWindow` için `contextIsolation: true` ve `nodeIntegration: false` ayarlarını koru. Preload yalnızca ihtiyaç duyulan yöntemleri sunsun; genel amaçlı IPC veya komut çalıştırma köprüsü açma.
 - Yeni IPC işlevinde ortak tipleri, main işleyicisini, preload yöntemini, `Window` bildirimini ve renderer çağrısını birlikte güncelle. TypeScript tipleri çalışma zamanında gelen veriyi doğrulamaz; yeni/değişen IPC ve JSON girişlerinde gerekli alan, yol ve değer kontrollerini yap.
 - `onMediaCommand` ve `onImportProgress` aboneliklerinin döndürdüğü temizleme fonksiyonunu effect cleanup içinde kullan.
@@ -97,29 +110,35 @@ Genel otomatik test altyapısı veya `npm test` betiği yoktur. Görev çubuğu 
 | Son kitaplık ve indirme klasörü | `app.getPath('userData')/melodify-state.json`. |
 | Çerez kaynağı tarayıcı tercihi | Renderer `localStorage`, `melodify.cookiesFromBrowser` anahtarı. Saklanan değer tarayıcı seçimidir. |
 | Tema ve arka plan tercihi | Renderer `localStorage`, `melodify.appearance` anahtarı. `theme`: dark/light; `background`: aurora/veil/lines/none. Eksik veya geçersiz kayıt koyu/Aurora varsayılanına döner. |
-| Çalma listeleri | Kitaplık kökünde `melodify-playlists.json` ve `melodify-playlists/` altındaki ayrı JSON dosyaları. |
+| Çalma listeleri | Kitaplık kökünde `melodify-playlists.json` ve `melodify-playlists/` altındaki ayrı JSON dosyaları. İsteğe bağlı bulut yedeği Supabase `cloud_playlists` tablosunda tutulur. |
 | Kütüphane dışa aktarımı | Kullanıcının seçtiği JSON dosyası; varsayılan ad `melodify-library.json`, şema sürümü `1.0`. Ses dosyalarını içermez. |
+| Dinleme geçmişi | `app.getPath('userData')/melodify-listening-history.json`. Video URL'si, dinleme zamanı ve eşitleme durumu. |
+| Bulut kitaplığı | Supabase `library_tracks`. Bekleyen ekleme ve silme istekleri proje ve hesap bazında renderer `localStorage` içinde saklanır. |
 | Güncellenebilir yt-dlp | Paketli araç mevcutsa `userData/tools/<uygulama sürümü>/yt-dlp.exe`. |
 
 Çalma listesi kaydı iki JSON biçimini de günceller. Diskte parça yolları kitaplık köküne göre göreli ve `/` ayıracıyla saklanır; yüklenirken mutlak yollara dönüştürülür. Kök dosya ve alt klasördeki kayıtları okuyabilme davranışını, mevcut ID'leri ve kitaplığın taşınabilirliğini koru. Alt klasördeki kayıtlar aynı ID'li kök kayıtların üzerine geçer.
+
+Çalma listeleri oturum açıldığında yedeklenir ve kullanıcının isteğiyle geri yüklenir. Bulut kaydına yerel yol gönderme. Eşlemede YouTube kimliğine öncelik ver ve eksik girdilerin sırasını koru. Yerel liste silme ve geri yükleme işlemleri aynı kayıt kuyruğunu kullanır.
 
 Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma eksik parçaları son seçili kitaplık klasörüne indirir. Yeni özelliklerde bu iki hedefi birbirine karıştırma. Kalıcı veri biçimini değiştirirken mevcut dosyaları okuyabilmeyi ve gerekiyorsa veri geçişini ele al.
 
 ## Medya akışında korunacak davranışlar
 
-- Kitaplık taraması alt klasörlere iner; noktayla başlayan girdileri, sembolik bağlantıları ve `melodify-playlists` klasörünü atlar. `MusicTrack.id` mutlak dosya yoludur; başlık dosya adından türetilir.
+- Kitaplık taraması alt klasörlere iner; noktayla başlayan girdileri, sembolik bağlantıları ve `melodify-playlists` klasörünü atlar. `MusicTrack.id` mutlak dosya yoludur. Başlık gömülü etiketten, etiket yoksa dosya adından okunur.
 - Yeni ses formatı eklerken main tarafındaki uzantı/MIME eşlemelerini ve renderer tarafındaki MIME/`canPlayType` denetimini birlikte ele al. Dosyanın taranabilmesi oynatılabildiği anlamına gelmez.
 - Oynatma tek bir `<audio>` üzerinden yürür: main dosyayı `ArrayBuffer` olarak yollar, renderer Blob URL oluşturur. Parça değişimindeki eski async sonucu eleme ve `URL.revokeObjectURL` temizliğini koru.
 - Görünen kitaplık ile çalma kuyruğu ayrı state'lerdir. Kitaplık klasörü değiştiğinde mevcut kuyruk ve çalan parça korunabilir; bunları otomatik olarak birbirine eşitleme.
 - Kapaklar önce gömülü metadata, sonra parça ile aynı adlı görsel ve klasör kapağından aranır. Renderer istekleri toplar ve önbellekler; main ayrıca önbellek kullanır. Liste satırlarına ayrı, tekrarlı IPC istekleri eklemekten kaçın.
 - Windows görev çubuğu medya komutları ve Media Session entegrasyonu aynı oynatıcı durumuyla uyumlu kalmalıdır.
+- Dinleme geçmişi gerçek `playing` olayında kayıt açar. Aynı ses kaynağında duraklatma ve sarma yeni kayıt üretmez. Parça bittikten sonra yeniden çalarsa yeni bir kayıt oluşur.
+- Bulut kitaplığı YouTube video kimliğiyle eşleştirir. Klasör değiştirmek veya bir dosyanın geçici olarak görünmemesi bulutta silme işlemi başlatmaz. Kullanıcı onayından sonra yerel dosyayı çöp kutusuna taşı ve son yerel kopya ise buluttan kaldır.
 - Görev çubuğu düğmeleri yalnızca o pencereye ait gerçek Windows TaskbarButtonCreated bildirimi geldikten sonra kurulur. show, ready-to-show ve did-finish-load olayları Windows görev çubuğunun hazır olduğunu kanıtlamaz. Electron 30 başarısız ilk ThumbBarAddButtons çağrısını da kurulmuş sayabildiği için erken çağrı yapma. Hazır olmadan ve gizliyken gelen medya durumu yalnızca bellekte saklanır; gizle/göster sonrasında yeni Windows bildirimi beklenir. Parça yoksa düğmeler pasiftir. Pencere kapanınca zamanlayıcılar ve nativeTheme aboneliği temizlenir. Windows açık/koyu tema ikonları uygulamanın kendi görünüm tercihinden bağımsızdır.
 - Koffi yalnızca main tarafında Windows mesaj kimliğini RegisterWindowMessageW ile almak ve yükseltilmiş uygulamaya Explorer bildirimini kabul ettirmek için kullanılır. Renderer'a native erişim sunma. Koffi'yi Vite main paketinde external tut; koffi ve @koromix platform paketleri electron-builder asarUnpack kapsamındadır. Node-API hazır binary'si Electron ile birlikte dağıtılır; kullanıcıdan ek araç kurulumu istenmez.
 - Electron 30'da etkin thumbnail düğmeleri için `flags: []` kullan. Belgede geçen `enabled` metni native katmanda reddedilir ve tıklama bağlantılarını siler. Kontrolleri yalnızca JS `click()` işlevini çağırarak doğrulama; Windows bildirimini ve son setThumbarButtons sonucunu kontrol et.
 - Uygulama ikonunun kaynak dosyası public/melodify-icon.svg'dir; değişiklikten sonra generate:icons çalıştır. Windows başlık çubuğu ICO'yu kullanır; görev çubuğu için appId, appIconPath, relaunchCommand ve relaunchDisplayName pencere görünmeden önce birlikte atanır. Paketli simge yolu Windows'un okuyabileceği gerçek EXE olmalıdır; portable sürümde geçici çıkarma yolu yerine PORTABLE_EXECUTABLE_FILE kullanılır. Kurulu sürümün appId değeri electron-builder ile aynı kalır. Geliştirmede `.development`, portable sürümde `.portable` son eki kullanılır; böylece kurulu eski sürümün Başlat menüsü kaydı onların simgesini ve görev çubuğu grubunu devralmaz. Her sürümün kullanıcı ayarları aynı konumda kalır.
 - yt-dlp arama ve indirmeleri açıkça seçilen Node.js çalışma zamanı ve `--ignore-config` ile çalışır. Kullanıcının sistem yt-dlp ayarlarına istemeden bağımlılık oluşturma.
-- İndirmeler MP3'e dönüştürülür, kapak/metadata gömülür ve `%(title)s [%(id)s].%(ext)s` biçiminde adlandırılır. İçe/dışa aktarma YouTube ID'sini bu dosya adından çıkarır; adlandırma değişikliği bu akışı da etkiler.
-- İçe aktarma mevcut dosyaları dosya adı/YouTube ID'siyle eşleştirir, eksikleri sırayla indirir ve ilerleme olayı yollar. URL'siz parçalar için adla arama, arayüzdeki kullanıcı tercihine bağlıdır.
+- İndirmeler MP3'e dönüştürülür ve YouTube başlığıyla adlandırılır. Ad çakışmalarında `_1`, `_2` son ekleri kullanılır. Kapak, müzik etiketleri ve kaynak bağlantısı ID3v2.3 olarak gömülür. Önceki `[videoID]` dosya adları da tanınır.
+- İçe aktarma YouTube kimliği varsa bu kimlikle, diğer parçaları dosya adıyla eşleştirir. Eksikleri sırayla indirir ve ilerleme olayı yollar. URL'siz parçalar için adla arama, arayüzdeki kullanıcı tercihine bağlıdır.
 - Çerez kaynağı seçimi desteklenen tarayıcı listesiyle sınırlıdır. DPAPI ve YouTube oturum hataları için mevcut Türkçe hata yönlendirmelerini koru.
 
 ## Windows paketleme ve üretilen dosyalar
@@ -154,6 +173,6 @@ Karıştırma kapatıldığında kuyruk mevcut çalma listesine değil, oynatıl
 
 Ses dosyaları şu anda tamamen belleğe alınır. Renderer kapak önbelleği sınırsızdır; main tarafındaki toplu kapak çıkarımı paralel çalışır. Büyük kitaplık veya büyük dosya desteğinde bellek kullanımı, istek sayısı ve önbellek geçersizleştirmesi ayrıca değerlendirilmelidir.
 
-IPC ve içe aktarılan JSON doğrulaması kapsamlı değildir; dosya yolları genel olarak kitaplık köküyle sınırlandırılmaz. State ve playlist yazmaları atomik/sıralanmış değildir; bazı playlist I/O hataları yalnızca loglanır. Genel indirme/güncelleme kilidi, zaman aşımı veya işlem iptali de yoktur. Bu alanları değiştiren görevlerde mevcut uygulamayı garantili kabul etme; gereken doğrulamayı ve eşzamanlılık davranışını açıkça tasarla.
+IPC ve içe aktarılan JSON doğrulaması kapsamlı değildir; dosya yolları genel olarak kitaplık köküyle sınırlandırılmaz. State yazmaları sıralanmış değildir. Çalma listesi işlemleri sıralanır ve her JSON dosyası atomik yazılır. Kök dosya ve ayrı liste dosyaları tek bir işlemde değiştirilemez. Genel indirme/güncelleme kilidi, zaman aşımı veya işlem iptali de yoktur. Bu alanları değiştiren görevlerde mevcut uygulamayı garantili kabul etme; gereken doğrulamayı ve eşzamanlılık davranışını açıkça tasarla.
 
 Mimari, komutlar veya saklama biçimleri değiştiğinde bu rehberi de güncel tut. Teslimatta değişikliği, yapılan doğrulamayı ve doğrulanmayan ilgili davranışları kısa biçimde belirt.

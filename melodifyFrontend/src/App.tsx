@@ -4,7 +4,13 @@ import './Studio.css'
 import './Appearance.css'
 import { AmbientBackdrop, GrainField, GradientText, SpotlightCard } from './components/VisualEffects'
 import { AppearanceControls } from './components/AppearanceControls'
-import type { DownloadResult, ExportedTrack, ImportProgress, LibrarySnapshot, MediaCommand, MusicTrack, Playlist, SearchResult } from './shared/melodify'
+import { CloudLibraryPanel } from './components/CloudLibraryPanel'
+import { ListeningHistoryPage } from './components/ListeningHistoryPage'
+import { useCloudLibrary } from './useCloudLibrary'
+import { useCloudPlaylists } from './useCloudPlaylists'
+import { useListeningHistory } from './useListeningHistory'
+import { createPlaylistTrackResolver, playlistVideoId } from './shared/cloudPlaylists'
+import type { DownloadResult, ExportedTrack, ImportProgress, LibrarySnapshot, MediaCommand, MusicTrack, Playlist, PlaylistTrack, SearchResult } from './shared/melodify'
 
 const MIME_BY_EXTENSION: Record<string, string[]> = {
   aac: ['audio/aac', 'audio/aacp'],
@@ -19,7 +25,7 @@ const MIME_BY_EXTENSION: Record<string, string[]> = {
   webm: ['audio/webm'],
 }
 
-type AppTab = 'library' | 'queue' | 'search' | 'playlists' | 'playlist-detail'
+type AppTab = 'library' | 'queue' | 'search' | 'playlists' | 'playlist-detail' | 'history'
 type LibrarySort = 'name-asc' | 'name-desc' | 'date-desc' | 'date-asc'
 type RepeatMode = 'off' | 'once' | 'one'
 type QueueDropTarget = { trackId: string; position: 'before' | 'after' }
@@ -75,7 +81,7 @@ function canPlayMime(mimeType: string) {
 
 function isTrackPlayable(track: MusicTrack) {
   const mimeTypes = MIME_BY_EXTENSION[track.extension] ?? []
-  return mimeTypes.some((mimeType) => canPlayMime(mimeType))
+  return Boolean(track.filePath) && mimeTypes.some((mimeType) => canPlayMime(mimeType))
 }
 
 function shuffleTracks<T>(items: T[]) {
@@ -107,6 +113,26 @@ function formatFolderName(folderPath: string) {
 
 function normalizeComparablePath(folderPath: string) {
   return folderPath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function playlistHasTrack(entry: PlaylistTrack, track: MusicTrack) {
+  const videoId = playlistVideoId(entry)
+  if (videoId) return videoId === track.youtubeId
+  return entry.filePath
+    ? normalizeComparablePath(entry.filePath) === normalizeComparablePath(track.filePath)
+    : entry.fileName.toLowerCase() === track.fileName.toLowerCase()
+}
+
+function resolvePlaylistEntry(entry: PlaylistTrack, resolveTrack: ReturnType<typeof createPlaylistTrackResolver>): MusicTrack {
+  return resolveTrack(entry) ?? {
+    id: entry.filePath,
+    title: entry.title,
+    fileName: entry.fileName,
+    filePath: entry.filePath,
+    extension: entry.extension || 'mp3',
+    youtubeId: playlistVideoId(entry),
+    modifiedTimeMs: 0,
+  }
 }
 
 function isCookieChallengeError(message: string) {
@@ -378,12 +404,18 @@ function TrackRowCover({
   )
 }
 
-function PlaylistCoverCard({ playlist, size = 'medium' }: { playlist: Playlist; size?: 'small' | 'medium' | 'large' }) {
+function PlaylistCoverCard({ playlist, resolveTrack, size = 'medium' }: {
+  playlist: Playlist
+  resolveTrack: ReturnType<typeof createPlaylistTrackResolver>
+  size?: 'small' | 'medium' | 'large'
+}) {
   const [covers, setCovers] = useState<string[]>([])
 
   useEffect(() => {
     let isMounted = true
-    const uniquePaths = Array.from(new Set(playlist.tracks.map((t) => t.filePath).filter(Boolean))).slice(0, 4)
+    const uniquePaths = Array.from(new Set(playlist.tracks.map((track) =>
+      resolveTrack(track)?.filePath ?? track.filePath,
+    ).filter(Boolean))).slice(0, 4)
     if (uniquePaths.length === 0) {
       setCovers([])
       return
@@ -406,7 +438,7 @@ function PlaylistCoverCard({ playlist, size = 'medium' }: { playlist: Playlist; 
       isMounted = false
       unsubs.forEach((u) => u())
     }
-  }, [playlist.tracks])
+  }, [playlist.tracks, resolveTrack])
 
   if (covers.length >= 4) {
     return (
@@ -434,10 +466,20 @@ function PlaylistCoverCard({ playlist, size = 'medium' }: { playlist: Playlist; 
 }
 
 function App() {
+  const listeningHistory = useListeningHistory()
   const [activeTab, setActiveTab] = useState<AppTab>('library')
   const [libraryFolder, setLibraryFolder] = useState('')
   const [libraryTracks, setLibraryTracks] = useState<MusicTrack[]>([])
+  const cloudLibrary = useCloudLibrary(listeningHistory.user?.id, libraryTracks)
   const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const [loadedPlaylistFolder, setLoadedPlaylistFolder] = useState('')
+  const [isRestoringPlaylists, setIsRestoringPlaylists] = useState(false)
+  const resolvePlaylistTrack = useMemo(() => createPlaylistTrackResolver(libraryTracks), [libraryTracks])
+  const cloudPlaylists = useCloudPlaylists(
+    listeningHistory.user?.id,
+    libraryFolder && loadedPlaylistFolder === libraryFolder ? playlists : null,
+    resolvePlaylistTrack,
+  )
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null)
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState('')
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false)
@@ -480,6 +522,7 @@ function App() {
   const [isExporting, setIsExporting] = useState(false)
   const [exportMessage, setExportMessage] = useState('')
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isDeletingTrack, setIsDeletingTrack] = useState(false)
   const [importMissing, setImportMissing] = useState<ExportedTrack[] | null>(null)
   const [showSearchPrompt, setShowSearchPrompt] = useState(false)
   const [importSummary, setImportSummary] = useState('')
@@ -490,11 +533,17 @@ function App() {
   const [firstLibraryCoverUrl, setFirstLibraryCoverUrl] = useState<string | null>(null)
   const [isCoverPreviewOpen, setIsCoverPreviewOpen] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const recordedAudioSourceRef = useRef<string | null>(null)
   const autoPlayRequestedRef = useRef(false)
   const pendingBlobUrlRef = useRef('')
   const repeatedTrackIdRef = useRef<string | null>(null)
   const likeSaveInFlightRef = useRef(false)
   const libraryFolderRef = useRef('')
+  const signedInUserId = useRef(listeningHistory.user?.id)
+
+  useEffect(() => {
+    signedInUserId.current = listeningHistory.user?.id
+  }, [listeningHistory.user?.id])
 
   const missingWithUrl = useMemo(
     () => (importMissing ?? []).filter((track) => Boolean(track.webpageUrl || track.youtubeId)),
@@ -509,8 +558,8 @@ function App() {
   const visibleLibraryTracks = useMemo(() => {
     const query = librarySearchQuery.trim().toLowerCase()
     const filteredTracks = query
-      ? libraryTracks.filter((track) =>
-          `${track.title} ${track.fileName} ${track.filePath}`.toLowerCase().includes(query),
+      ? libraryTracks.filter(({ title, fileName, filePath, artist, album }) =>
+          [title, fileName, filePath, artist, album].join(' ').toLowerCase().includes(query),
         )
       : libraryTracks
 
@@ -536,11 +585,12 @@ function App() {
   )
   const currentTrackIndex = queue.findIndex((track) => track.id === currentTrackId)
   const currentTrack = currentTrackIndex >= 0 ? queue[currentTrackIndex] : null
+  const currentTrackCredits = [currentTrack?.artist, currentTrack?.album].filter(Boolean).join(' · ')
   const likedPlaylist = playlists.find((playlist) =>
     playlist.name.trim().toLocaleLowerCase('tr-TR') === LIKED_PLAYLIST_NAME.toLocaleLowerCase('tr-TR'),
   )
   const isCurrentTrackLiked = Boolean(currentTrack && likedPlaylist?.tracks.some((track) =>
-    normalizeComparablePath(track.filePath) === normalizeComparablePath(currentTrack.filePath),
+    playlistHasTrack(track, currentTrack),
   ))
   const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0
 
@@ -562,6 +612,10 @@ function App() {
       options?.preserveQueue ?? (queue.length > 0 && (isPlaying || currentTrackId !== null))
     const playableTracks = snapshot.tracks.filter(isTrackPlayable)
 
+    if (libraryFolderRef.current !== snapshot.folderPath) {
+      setPlaylists([])
+      setLoadedPlaylistFolder('')
+    }
     libraryFolderRef.current = snapshot.folderPath
     setLibraryFolder(snapshot.folderPath)
     setLibraryTracks(snapshot.tracks)
@@ -812,6 +866,7 @@ function App() {
   }, [currentTrack, audioSourceUrl, loadedTrackPath])
 
   const openLibraryPicker = async () => {
+    if (isAnalyzing || isDownloadingImport || isDeletingTrack || isRestoringPlaylists) return
     try {
       setIsLoading(true)
       setErrorMessage('')
@@ -919,14 +974,41 @@ function App() {
       const result = await window.melodifyApi.loadPlaylists(folder)
       if (libraryFolderRef.current === folder) {
         setPlaylists(result)
+        setLoadedPlaylistFolder(folder)
       }
     } catch (err) {
       console.error('Çalma listeleri yüklenirken hata:', err)
     }
   }
 
+  const restorePlaylists = async () => {
+    if (!libraryFolder || !listeningHistory.user || isRestoringPlaylists) return
+    const folder = libraryFolder
+    const userId = listeningHistory.user.id
+    setIsRestoringPlaylists(true)
+    try {
+      const remote = await cloudPlaylists.fetchPlaylists()
+      if (signedInUserId.current !== userId || libraryFolderRef.current !== folder) return
+      const result = await window.melodifyApi.restoreCloudPlaylists(folder, remote)
+      if (libraryFolderRef.current !== folder) return
+      setPlaylists(result.playlists)
+      setLoadedPlaylistFolder(folder)
+      showToast(result.restored
+        ? `${result.restored} çalma listesi geri yüklendi.`
+        : 'Geri yüklenecek yeni çalma listesi bulunamadı.')
+    } catch (error) {
+      if (libraryFolderRef.current === folder) void loadPlaylists(folder)
+      const code = (error as { code?: string } | null)?.code
+      showToast(code === 'PGRST205' || code === '42P01'
+        ? 'Supabase’te bulut çalma listeleri SQL şemasını çalıştır.'
+        : 'Bulut çalma listeleri geri yüklenemedi.')
+    } finally {
+      setIsRestoringPlaylists(false)
+    }
+  }
+
   const toggleCurrentTrackLike = async () => {
-    if (!currentTrack || !libraryFolder || likeSaveInFlightRef.current) {
+    if (!currentTrack || !libraryFolder || likeSaveInFlightRef.current || isRestoringPlaylists) {
       return
     }
 
@@ -940,9 +1022,7 @@ function App() {
       const existing = latestPlaylists.find((playlist) =>
         playlist.name.trim().toLocaleLowerCase('tr-TR') === LIKED_PLAYLIST_NAME.toLocaleLowerCase('tr-TR'),
       )
-      const alreadyLiked = existing?.tracks.some((item) =>
-        normalizeComparablePath(item.filePath) === normalizeComparablePath(track.filePath),
-      )
+      const alreadyLiked = existing?.tracks.some((item) => playlistHasTrack(item, track))
       const now = new Date().toISOString()
       const playlist: Playlist = existing ?? {
         id: `pl_${crypto.randomUUID()}`,
@@ -955,14 +1035,13 @@ function App() {
         ...playlist,
         updatedAt: now,
         tracks: alreadyLiked
-          ? playlist.tracks.filter((item) =>
-              normalizeComparablePath(item.filePath) !== normalizeComparablePath(track.filePath),
-            )
+          ? playlist.tracks.filter((item) => !playlistHasTrack(item, track))
           : [...playlist.tracks, {
               filePath: track.filePath,
               fileName: track.fileName,
               title: track.title,
               extension: track.extension,
+              youtubeId: track.youtubeId,
               addedAt: now,
             }],
       })
@@ -988,39 +1067,27 @@ function App() {
   )
 
   const resolvedPlaylistTracks = useMemo(() => {
-    if (!selectedPlaylist) return []
-    return selectedPlaylist.tracks.map((plTrack) => {
-      const matched =
-        libraryTracks.find(
-          (t) =>
-            t.filePath.toLowerCase() === plTrack.filePath.toLowerCase() ||
-            t.fileName.toLowerCase() === plTrack.fileName.toLowerCase(),
-        ) ?? null
-
-      if (matched) {
-        return matched
-      }
-
-      const track: MusicTrack & { isMissing?: boolean } = {
-        id: plTrack.filePath,
-        title: plTrack.title,
-        fileName: plTrack.fileName,
-        filePath: plTrack.filePath,
-        extension: plTrack.extension || 'mp3',
-        modifiedTimeMs: 0,
-        isMissing: true,
-      }
-      return track
-    })
-  }, [selectedPlaylist, libraryTracks])
+    return selectedPlaylist?.tracks.map((entry, index) => ({
+      track: resolvePlaylistEntry(entry, resolvePlaylistTrack),
+      index,
+    })) ?? []
+  }, [selectedPlaylist, resolvePlaylistTrack])
 
   const visiblePlaylistTracks = useMemo(() => {
     const q = playlistSearchQuery.trim().toLowerCase()
     if (!q) return resolvedPlaylistTracks
     return resolvedPlaylistTracks.filter(
-      (t) => t.title.toLowerCase().includes(q) || t.fileName.toLowerCase().includes(q),
+      ({ track }) => track.title.toLowerCase().includes(q) || track.fileName.toLowerCase().includes(q),
     )
   }, [resolvedPlaylistTracks, playlistSearchQuery])
+  const missingPlaylistTracks = useMemo(
+    () => resolvedPlaylistTracks.filter(({ track }) => !track.filePath && track.youtubeId),
+    [resolvedPlaylistTracks],
+  )
+  const playablePlaylistCount = useMemo(
+    () => resolvedPlaylistTracks.filter(({ track }) => isTrackPlayable(track)).length,
+    [resolvedPlaylistTracks],
+  )
 
   const openCreatePlaylistModal = () => {
     if (!libraryFolder) {
@@ -1042,6 +1109,7 @@ function App() {
 
   const handleSavePlaylistModal = async (e: FormEvent) => {
     e.preventDefault()
+    if (isRestoringPlaylists) return
     const name = playlistNameInput.trim()
     if (!name) return
 
@@ -1061,7 +1129,7 @@ function App() {
         setPlaylists((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))
         showToast(`"${saved.name}" güncellendi.`)
       } else {
-        const newId = `pl_${Date.now()}`
+        const newId = `pl_${crypto.randomUUID()}`
         const newPl: Playlist = {
           id: newId,
           name,
@@ -1084,22 +1152,31 @@ function App() {
   }
 
   const handleDeletePlaylist = async (playlist: Playlist) => {
+    if (isRestoringPlaylists) return
+    const folder = libraryFolder
     if (
       !window.confirm(
-        `"${playlist.name}" çalma listesini silmek istediğine emin misin?\n(Klasördeki JSON dosyası silinecek)`,
+        `“${playlist.name}” çalma listesi silinsin mi?${listeningHistory.user ? '\nBulut kaydı da hesabından kaldırılacak.' : ''}`,
       )
     ) {
       return
     }
 
     try {
-      await window.melodifyApi.deletePlaylist(libraryFolder, playlist.id)
+      const { success } = await window.melodifyApi.deletePlaylist(folder, playlist.id)
+      if (!success) throw new Error('Çalma listesi silinemedi.')
+      try {
+        cloudPlaylists.remove(playlist.id)
+        showToast(`“${playlist.name}” silindi.`)
+      } catch {
+        showToast('Liste silindi. Buluttan kaldırma isteği kaydedilemedi.')
+      }
+      if (libraryFolderRef.current !== folder) return
       setPlaylists((prev) => prev.filter((p) => p.id !== playlist.id))
       if (selectedPlaylistId === playlist.id) {
         setSelectedPlaylistId(null)
         setActiveTab('playlists')
       }
-      showToast(`"${playlist.name}" silindi.`)
     } catch (err) {
       console.error(err)
       showToast('Çalma listesi silinemedi.')
@@ -1107,14 +1184,11 @@ function App() {
   }
 
   const handleAddTrackToPlaylist = async (track: MusicTrack, targetPlaylistId: string) => {
+    if (isRestoringPlaylists) return
     const target = playlists.find((p) => p.id === targetPlaylistId)
     if (!target) return
 
-    const alreadyExists = target.tracks.some(
-      (t) =>
-        t.filePath.toLowerCase() === track.filePath.toLowerCase() ||
-        t.fileName.toLowerCase() === track.fileName.toLowerCase(),
-    )
+    const alreadyExists = target.tracks.some((entry) => playlistHasTrack(entry, track))
 
     if (alreadyExists) {
       showToast(`"${track.title}" zaten "${target.name}" listesinde var.`)
@@ -1128,6 +1202,7 @@ function App() {
         fileName: track.fileName,
         title: track.title,
         extension: track.extension,
+        youtubeId: track.youtubeId,
         addedAt: new Date().toISOString(),
       },
     ]
@@ -1148,6 +1223,7 @@ function App() {
   }
 
   const handleRemoveTrackFromPlaylist = async (playlistId: string, trackIndex: number) => {
+    if (isRestoringPlaylists) return
     const target = playlists.find((p) => p.id === playlistId)
     if (!target) return
 
@@ -1169,6 +1245,7 @@ function App() {
   }
 
   const handleReorderPlaylistTracks = async (playlistId: string, fromIndex: number, toIndex: number) => {
+    if (isRestoringPlaylists) return
     const target = playlists.find((p) => p.id === playlistId)
     if (!target || fromIndex === toIndex) return
 
@@ -1187,40 +1264,26 @@ function App() {
   }
 
   const playPlaylist = (playlist: Playlist, startIndex = 0, shuffle = false) => {
-    const tracksToPlay: MusicTrack[] = playlist.tracks
-      .map((plTrack) => {
-        return (
-          libraryTracks.find(
-            (t) =>
-              t.filePath.toLowerCase() === plTrack.filePath.toLowerCase() ||
-              t.fileName.toLowerCase() === plTrack.fileName.toLowerCase(),
-          ) ?? {
-            id: plTrack.filePath,
-            title: plTrack.title,
-            fileName: plTrack.fileName,
-            filePath: plTrack.filePath,
-            extension: plTrack.extension || 'mp3',
-            modifiedTimeMs: 0,
-          }
-        )
-      })
-      .filter(isTrackPlayable)
+    const positions = playlist.tracks
+      .map((entry, index) => ({ index, track: resolvePlaylistEntry(entry, resolvePlaylistTrack) }))
+      .filter(({ track }) => isTrackPlayable(track))
 
-    if (tracksToPlay.length === 0) {
+    if (positions.length === 0) {
       showToast('Bu listede oynatılabilecek parça bulunamadı.')
       return
     }
 
-    if (shuffle) {
-      const shuffled = shuffleTracks(tracksToPlay)
-      setQueue(shuffled)
-      setIsShuffled(true)
-      void startTrack(shuffled[0].id)
+    const tracks = positions.map(({ track }) => track)
+    const nextQueue = shuffle ? shuffleTracks(tracks) : tracks
+    const target = shuffle ? nextQueue[0] : positions.find(({ index }) => index >= startIndex)?.track ?? tracks[0]
+    setQueue(nextQueue)
+    setIsShuffled(shuffle)
+    if (currentTrackId === target.id) {
+      void startTrack(target.id)
     } else {
-      setQueue(tracksToPlay)
-      setIsShuffled(false)
-      const targetId = tracksToPlay[startIndex]?.id ?? tracksToPlay[0].id
-      void startTrack(targetId)
+      repeatedTrackIdRef.current = null
+      autoPlayRequestedRef.current = true
+      setCurrentTrackId(target.id)
     }
   }
 
@@ -1279,6 +1342,8 @@ function App() {
   }
 
   const handleTrackEnded = () => {
+    recordedAudioSourceRef.current = null
+
     if (!currentTrack) {
       return
     }
@@ -1423,6 +1488,14 @@ function App() {
             keepPlayback: true,
             preserveQueue: true,
           })
+          const downloadedTrack = refreshed.tracks.find((track) => track.filePath === outcome.outputPath)
+          if (downloadedTrack?.youtubeId) {
+            try {
+              cloudLibrary.readd(downloadedTrack.youtubeId, downloadedTrack.title)
+            } catch {
+              showToast('Parça indirildi. Buluta ekleme isteği kaydedilemedi.')
+            }
+          }
         }
       }
     } catch (error) {
@@ -1581,6 +1654,115 @@ function App() {
     setExportMessage('')
   }
 
+  const downloadMissingPlaylistTracks = () => {
+    const missing = new Map<string, ExportedTrack>()
+    for (const { track } of missingPlaylistTracks) {
+      const id = track.youtubeId
+      if (!id || missing.has(id)) continue
+      missing.set(id, {
+        title: track.title,
+        fileName: track.fileName,
+        extension: 'mp3',
+        youtubeId: id,
+        webpageUrl: `https://www.youtube.com/watch?v=${id}`,
+      })
+    }
+    dismissImport()
+    setActiveTab('library')
+    void startImportDownload([...missing.values()], false)
+  }
+
+  const refreshCloudLibrary = async () => {
+    try {
+      setIsAnalyzing(true)
+      setImportError('')
+      const refreshed = await window.melodifyApi.loadLastLibrary()
+      if (refreshed && refreshed.folderPath === libraryFolderRef.current) {
+        syncSnapshot(refreshed, { keepPlayback: true, preserveQueue: true })
+      }
+      cloudLibrary.refresh()
+    } catch {
+      setImportError('Kitaplık yenilenemedi.')
+    } finally {
+      setIsAnalyzing(false)
+    }
+  }
+
+  const restoreCloudLibrary = async () => {
+    if (!libraryFolder || !listeningHistory.user) return
+    const expectedUserId = listeningHistory.user.id
+    dismissImport()
+    setIsAnalyzing(true)
+    try {
+      const [remote, refreshed] = await Promise.all([
+        cloudLibrary.loadRestorable(),
+        window.melodifyApi.loadLastLibrary(),
+      ])
+      if (signedInUserId.current !== expectedUserId || libraryFolderRef.current !== libraryFolder) return
+      if (refreshed?.folderPath !== libraryFolder) {
+        setImportError('İndirme için erişilebilir bir kitaplık klasörü seç.')
+        return
+      }
+
+      const existingIds = new Set(refreshed.tracks.map((track) => track.youtubeId))
+      const missing = remote.filter(({ video_id }) => !existingIds.has(video_id))
+        .map(({ video_id, title }): ExportedTrack => ({
+          title,
+          fileName: `${title}.mp3`,
+          extension: 'mp3',
+          youtubeId: video_id,
+          webpageUrl: `https://www.youtube.com/watch?v=${video_id}`,
+        }))
+      if (missing.length) {
+        await startImportDownload(missing, false)
+      } else {
+        syncSnapshot(refreshed, { keepPlayback: true, preserveQueue: true })
+        setImportSummary('Bulut kitaplığındaki tüm parçalar bu klasörde mevcut.')
+      }
+    } catch {
+      setImportError('Bulut kitaplığı indirilemedi. Bağlantını kontrol edip tekrar dene.')
+    } finally {
+      setIsAnalyzing(false)
+    }
+  }
+
+  const removeCloudTrack = (videoId: string, title: string) => {
+    if (!window.confirm(`“${title}” bulut kitaplığından kaldırılsın mı?`)) return
+    try {
+      cloudLibrary.remove(videoId)
+    } catch {
+      setImportError('Buluttan kaldırma isteği kaydedilemedi.')
+    }
+  }
+
+  const deleteLibraryTrack = async (track: MusicTrack) => {
+    if (isDeletingTrack) return
+    setIsDeletingTrack(true)
+    setImportError('')
+    try {
+      const result = await window.melodifyApi.trashLibraryTrack(track.filePath, Boolean(listeningHistory.user))
+      if (result.canceled) return
+
+      setQueue((current) => current.filter(({ id }) => id !== track.id))
+      setCurrentTrackId((current) => current === track.id ? null : current)
+      if (result.snapshot.folderPath === libraryFolderRef.current) {
+        syncSnapshot(result.snapshot, { keepPlayback: true, preserveQueue: true })
+      }
+      if (result.removedVideoId) {
+        try {
+          cloudLibrary.remove(result.removedVideoId)
+        } catch {
+          setImportError('Parça çöp kutusuna taşındı. Buluttan kaldırma isteği kaydedilemedi.')
+        }
+      }
+      showToast(`“${track.title}” çöp kutusuna taşındı.`)
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'Parça çöp kutusuna taşınamadı.')
+    } finally {
+      setIsDeletingTrack(false)
+    }
+  }
+
   const updateYtDlp = async () => {
     try {
       setIsUpdatingYtDlp(true)
@@ -1689,8 +1871,8 @@ function App() {
     navigator.mediaSession.metadata = currentTrack
       ? new MediaMetadata({
           title: currentTrack.title,
-          artist: 'Melodify',
-          album: libraryFolder ? formatFolderName(libraryFolder) : 'Yerel Müzikler',
+          artist: currentTrack.artist ?? 'Melodify',
+          album: currentTrack.album ?? (libraryFolder ? formatFolderName(libraryFolder) : 'Yerel Müzikler'),
           artwork: currentTrackCoverUrl
             ? [
                 {
@@ -1764,9 +1946,10 @@ function App() {
     if (libraryTracks.length === 0) {
       return (
         <div className="spotify-empty">
-          <strong>Henüz bir klasör seçilmedi</strong>
-          <span>Yerel müziklerini görmek için kitaplığını bağla.</span>
-          <button type="button" className="spotify-primary" onClick={openLibraryPicker}>
+          <strong>{libraryFolder ? 'Bu klasörde müzik bulunamadı' : 'Henüz bir klasör seçilmedi'}</strong>
+          <span>{libraryFolder ? 'Bu klasöre müzik ekleyebilir veya başka bir klasör seçebilirsin.' : 'Yerel müziklerini görmek için kitaplığını bağla.'}</span>
+          <button type="button" className="spotify-primary" onClick={openLibraryPicker}
+            disabled={isAnalyzing || isDownloadingImport || isDeletingTrack || isRestoringPlaylists}>
             Klasör seç
           </button>
         </div>
@@ -1804,17 +1987,32 @@ function App() {
                 <small>{track.fileName}</small>
               </span>
               <span className="track-format">{track.extension.toUpperCase()}</span>
-              <button
-                type="button"
-                className="track-action-btn"
-                title="Çalma listesine ekle"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setTrackToAddToPlaylist(track)
-                }}
-              >
-                <Icon name="plus" />
-              </button>
+              <div className="library-track-actions">
+                <button
+                  type="button"
+                  className="track-action-btn"
+                  title="Çalma listesine ekle"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setTrackToAddToPlaylist(track)
+                  }}
+                >
+                  <Icon name="plus" />
+                </button>
+                <button
+                  type="button"
+                  className="track-remove-btn"
+                  title="Parçayı sil"
+                  aria-label={`${track.title} parçasını sil`}
+                  disabled={isDeletingTrack || isDownloadingImport}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void deleteLibraryTrack(track)
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
             </div>
           )
         })}
@@ -1875,6 +2073,14 @@ function App() {
                 <Icon name="download" />
               </span>
               Ara & İndir
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'history' ? 'active' : ''}
+              onClick={() => setActiveTab('history')}
+            >
+              <span><Icon name="music" /></span>
+              Dinleme geçmişi
             </button>
           </nav>
 
@@ -1939,15 +2145,17 @@ function App() {
           <header className="workspace-header">
             <div className="workspace-breadcrumb">
               <span>Dinleme alanın</span><span aria-hidden="true">/</span>
-              <strong>{activeTab === 'library' ? 'Kitaplık' : activeTab === 'queue' ? 'Çalma sırası' : activeTab === 'search' ? 'Ara & indir' : 'Çalma listeleri'}</strong>
+              <strong>{activeTab === 'library' ? 'Kitaplık' : activeTab === 'queue' ? 'Çalma sırası' : activeTab === 'search' ? 'Ara & indir' : activeTab === 'history' ? 'Dinleme geçmişi' : 'Çalma listeleri'}</strong>
             </div>
             <div className="workspace-actions">
               <AppearanceControls />
-              <button type="button" className="workspace-folder" onClick={openLibraryPicker}>
+              <button type="button" className="workspace-folder" onClick={openLibraryPicker}
+                disabled={isAnalyzing || isDownloadingImport || isDeletingTrack || isRestoringPlaylists}>
                 <Icon name="folder" /> {libraryFolder ? 'Kitaplığı değiştir' : 'Kitaplık bağla'}
               </button>
             </div>
           </header>
+          {activeTab === 'history' && <ListeningHistoryPage model={listeningHistory} />}
           {activeTab === 'library' && (
             <section className="library-page">
               <SpotlightCard className="library-banner listening-banner">
@@ -2008,6 +2216,19 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              {listeningHistory.cloudConfigured && (
+                <CloudLibraryPanel
+                  model={cloudLibrary}
+                  isSignedIn={Boolean(listeningHistory.user)}
+                  hasFolder={Boolean(libraryFolder)}
+                  busy={isLoading || isAnalyzing || isDownloadingImport || isDeletingTrack}
+                  onSignIn={() => setActiveTab('history')}
+                  onRefresh={refreshCloudLibrary}
+                  onRestore={restoreCloudLibrary}
+                  onRemove={removeCloudTrack}
+                />
+              )}
 
               {(exportMessage || importSummary || importError || importProgress) && (
                 <div className="import-export-status">
@@ -2166,7 +2387,7 @@ function App() {
                     type="search"
                     value={librarySearchQuery}
                     onChange={(event) => setLibrarySearchQuery(event.target.value)}
-                    placeholder="Şarkı, dosya veya klasör ara"
+                    placeholder="Şarkı, sanatçı, albüm veya dosya ara"
                   />
                 </label>
                 <label>
@@ -2209,6 +2430,28 @@ function App() {
                 </button>
               </div>
 
+              {listeningHistory.cloudConfigured && (
+                <section className="settings-card listening-history-sync cloud-library" aria-label="Bulut çalma listeleri">
+                  <div className="cloud-library-header">
+                    <div>
+                      <h2>Bulut çalma listeleri</h2>
+                      {cloudPlaylists.state?.status && <p role="status">{cloudPlaylists.state.status}</p>}
+                    </div>
+                    <div className="collection-actions">
+                      {listeningHistory.user ? (
+                        <button type="button" onClick={() => void restorePlaylists()}
+                          disabled={!libraryFolder || isRestoringPlaylists || isLoading}>
+                          {isRestoringPlaylists ? 'Geri yükleniyor…' : 'Buluttan geri yükle'}
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => setActiveTab('history')}>Bulut için giriş yap</button>
+                      )}
+                    </div>
+                  </div>
+                  {cloudPlaylists.state?.error && <p className="inline-error" role="alert">{cloudPlaylists.state.error}</p>}
+                </section>
+              )}
+
               {playlists.length === 0 ? (
                 <div className="spotify-empty playlists-empty-state">
                   <div className="empty-icon-wrap">
@@ -2239,7 +2482,7 @@ function App() {
                       }}
                     >
                       <div className="playlist-card-cover-wrap">
-                        <PlaylistCoverCard playlist={pl} size="medium" />
+                        <PlaylistCoverCard playlist={pl} resolveTrack={resolvePlaylistTrack} size="medium" />
                         <button
                           type="button"
                           className="playlist-card-play-btn"
@@ -2287,7 +2530,7 @@ function App() {
                 <>
                   <div className="library-banner playlist-banner">
                     <div className="large-cover playlist-large-cover">
-                      <PlaylistCoverCard playlist={selectedPlaylist} size="large" />
+                      <PlaylistCoverCard playlist={selectedPlaylist} resolveTrack={resolvePlaylistTrack} size="large" />
                     </div>
                     <div>
                       <div className="playlist-banner-eyebrow-row">
@@ -2299,7 +2542,7 @@ function App() {
                         <p className="playlist-description-text">{selectedPlaylist.description}</p>
                       )}
                       <p className="playlist-meta-line">
-                        {selectedPlaylist.tracks.length} parça • {resolvedPlaylistTracks.filter(isTrackPlayable).length} oynatılabilir
+                        {selectedPlaylist.tracks.length} parça • {playablePlaylistCount} oynatılabilir
                       </p>
 
                       <div className="banner-actions">
@@ -2307,7 +2550,7 @@ function App() {
                           type="button"
                           className="round-play"
                           onClick={() => playPlaylist(selectedPlaylist, 0)}
-                          disabled={selectedPlaylist.tracks.length === 0}
+                          disabled={playablePlaylistCount === 0}
                           title="Listeyi Çal"
                         >
                           <Icon name="play" />
@@ -2315,7 +2558,7 @@ function App() {
                         <button
                           type="button"
                           onClick={() => playPlaylist(selectedPlaylist, 0, true)}
-                          disabled={selectedPlaylist.tracks.length < 2}
+                          disabled={playablePlaylistCount < 2}
                           title="Karışık Çal"
                         >
                           <Icon name="shuffle" />
@@ -2340,6 +2583,12 @@ function App() {
                           <Icon name="edit" />
                           Düzenle
                         </button>
+                        {missingPlaylistTracks.length > 0 && (
+                          <button type="button" onClick={downloadMissingPlaylistTracks}
+                            disabled={isDownloadingImport || isAnalyzing || isRestoringPlaylists}>
+                            <Icon name="download" /> Eksik parçaları indir
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="danger-btn"
@@ -2396,28 +2645,25 @@ function App() {
                     ) : visiblePlaylistTracks.length === 0 ? (
                       <div className="spotify-empty">Arama kriterine uygun parça bulunamadı.</div>
                     ) : (
-                      visiblePlaylistTracks.map((track, index) => {
+                      visiblePlaylistTracks.map(({ track, index: originalIndex }, index) => {
                         const playable = isTrackPlayable(track)
                         const active = track.id === currentTrack?.id
-                        const originalIndex = selectedPlaylist.tracks.findIndex(
-                          (t) => t.filePath.toLowerCase() === track.filePath.toLowerCase(),
-                        )
 
                         return (
                           <div
-                            key={`${track.id}-${index}`}
+                            key={originalIndex}
                             className={`track-row playlist-draggable-row${active ? ' active' : ''}${
                               playable ? '' : ' disabled'
                             }${draggedPlaylistTrackIndex === originalIndex ? ' dragging' : ''}`}
                             draggable
-                            onClick={() => playable && originalIndex >= 0 && playPlaylist(selectedPlaylist, originalIndex)}
+                            onClick={() => playable && playPlaylist(selectedPlaylist, originalIndex)}
                             role="button"
                             tabIndex={0}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 if (e.target === e.currentTarget) {
                                   e.preventDefault()
-                                  if (playable && originalIndex >= 0) {
+                                  if (playable) {
                                     playPlaylist(selectedPlaylist, originalIndex)
                                   }
                                 }
@@ -2433,7 +2679,7 @@ function App() {
                             }}
                             onDrop={(e) => {
                               e.preventDefault()
-                              if (draggedPlaylistTrackIndex !== null && originalIndex >= 0) {
+                              if (draggedPlaylistTrackIndex !== null) {
                                 void handleReorderPlaylistTracks(
                                   selectedPlaylist.id,
                                   draggedPlaylistTrackIndex,
@@ -2448,7 +2694,7 @@ function App() {
                             <TrackRowCover track={track} active={active} isPlaying={isPlaying} />
                             <span className="track-copy">
                               <strong>{track.title}</strong>
-                              <small>{track.fileName}</small>
+                              <small>{track.filePath ? track.fileName : 'Bu cihazda eksik'}</small>
                             </span>
                             <span className="track-format">{track.extension.toUpperCase()}</span>
                             <button
@@ -2457,9 +2703,7 @@ function App() {
                               title="Listeden çıkar"
                               onClick={(e) => {
                                 e.stopPropagation()
-                                if (originalIndex >= 0) {
-                                  void handleRemoveTrackFromPlaylist(selectedPlaylist.id, originalIndex)
-                                }
+                                void handleRemoveTrackFromPlaylist(selectedPlaylist.id, originalIndex)
                               }}
                             >
                               <Icon name="trash" />
@@ -2687,7 +2931,7 @@ function App() {
           </div>
           <div>
             <strong>{currentTrack?.title ?? 'Çalan Şarkı'}</strong>
-            <span>{currentTrack?.fileName ?? 'Calmaya baslamak icin bir parça sec.'}</span>
+            <span>{currentTrackCredits || currentTrack?.fileName || 'Çalmaya başlamak için bir parça seç.'}</span>
           </div>
           <button
             type="button"
@@ -2784,6 +3028,13 @@ function App() {
           ref={audioRef}
           src={audioSourceUrl || undefined}
           onEnded={handleTrackEnded}
+          onPlaying={({ currentTarget }) => {
+            if (!currentTrack?.webpageUrl || !audioSourceUrl || loadedTrackPath !== currentTrack.filePath ||
+                currentTarget.currentSrc !== audioSourceUrl || recordedAudioSourceRef.current === audioSourceUrl) return
+
+            recordedAudioSourceRef.current = audioSourceUrl
+            void listeningHistory.record(currentTrack.webpageUrl)
+          }}
           onLoadedMetadata={(event) => {
             event.currentTarget.volume = volume
             setDuration(event.currentTarget.duration)
@@ -2916,11 +3167,7 @@ function App() {
                   return t.title.toLowerCase().includes(q) || t.fileName.toLowerCase().includes(q)
                 })
                 .map((track) => {
-                  const isAlreadyIn = selectedPlaylist.tracks.some(
-                    (t) =>
-                      t.filePath.toLowerCase() === track.filePath.toLowerCase() ||
-                      t.fileName.toLowerCase() === track.fileName.toLowerCase(),
-                  )
+                  const existingIndex = selectedPlaylist.tracks.findIndex((entry) => playlistHasTrack(entry, track))
 
                   return (
                     <div key={track.id} className="modal-track-row">
@@ -2929,17 +3176,12 @@ function App() {
                         <strong>{track.title}</strong>
                         <small>{track.fileName}</small>
                       </div>
-                      {isAlreadyIn ? (
+                      {existingIndex >= 0 ? (
                         <button
                           type="button"
                           className="added-pill-btn"
                           onClick={() => {
-                            const idx = selectedPlaylist.tracks.findIndex(
-                              (t) =>
-                                t.filePath.toLowerCase() === track.filePath.toLowerCase() ||
-                                t.fileName.toLowerCase() === track.fileName.toLowerCase(),
-                            )
-                            if (idx >= 0) void handleRemoveTrackFromPlaylist(selectedPlaylist.id, idx)
+                            void handleRemoveTrackFromPlaylist(selectedPlaylist.id, existingIndex)
                           }}
                           title="Listeden çıkar"
                         >
@@ -3003,11 +3245,7 @@ function App() {
                   <div className="picker-empty">Henüz hiç çalma listesi yok. Önce bir liste oluştur.</div>
                 ) : (
                   playlists.map((pl) => {
-                    const alreadyIn = pl.tracks.some(
-                      (t) =>
-                        t.filePath.toLowerCase() === trackToAddToPlaylist.filePath.toLowerCase() ||
-                        t.fileName.toLowerCase() === trackToAddToPlaylist.fileName.toLowerCase(),
-                    )
+                    const alreadyIn = pl.tracks.some((entry) => playlistHasTrack(entry, trackToAddToPlaylist))
 
                     return (
                       <button

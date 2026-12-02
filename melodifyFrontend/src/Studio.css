@@ -333,6 +333,11 @@ input::placeholder, textarea::placeholder { color: #91858f; opacity: 1; }
 .track-cover .ui-icon { width: 17px; height: 17px; }
 .track-cover-overlay { color: #fff9ed; background: rgba(37, 27, 36, 0.4); }
 .track-action-btn, .track-remove-btn { width: 28px; height: 28px; color: #9e8a8d; }
+.library-track-actions { display: flex; gap: 2px; }
+.library-track-actions .track-remove-btn { opacity: 1; }
+.library-page .track-table-heading, .library-page .track-row:has(.library-track-actions) {
+  grid-template-columns: 28px 42px minmax(0, 1fr) auto 58px;
+}
 .track-action-btn:hover { color: #a3462d; background: rgba(181, 77, 49, 0.08); }
 .library-status { margin: 20px 4px 0; color: #92838a; font-size: 10px; line-height: 1.6; }
 .track-row.queue-draggable { grid-template-columns: 28px 42px minmax(0, 1fr) auto; }
@@ -378,6 +383,22 @@ input::placeholder, textarea::placeholder { color: #91858f; opacity: 1; }
 
 .download-layout { grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1.1fr); gap: 20px; }
 .download-search-card, .settings-card { padding: 24px; border: 1px solid #e3dad2; border-radius: 16px; background: #fffcf7; box-shadow: 0 5px 16px rgba(69, 41, 51, 0.025); }
+.listening-history-page { display: grid; gap: 16px; }
+.listening-history-page h2, .listening-history-sync p { margin: 0; }
+.listening-history-sync { display: grid; gap: 12px; }
+.listening-sign-in { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.listening-sign-in label { display: grid; gap: 6px; }
+.listening-sign-in input { min-width: 0; padding: 8px; border: 1px solid currentColor; border-radius: 8px; }
+.listening-history-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.listening-history-list { margin: 0; padding: 0; list-style: none; }
+.listening-history-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 0; }
+.listening-history-list span { overflow-wrap: anywhere; }
+.listening-history-list time { font-size: 0.9em; opacity: 0.8; }
+.cloud-library { margin-bottom: 16px; }
+.cloud-library-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.cloud-library-header h2 { margin: 0 0 4px; font-size: 17px; }
+.cloud-library-list { max-height: 240px; overflow-y: auto; }
+.cloud-library-list li { align-items: center; }
 .download-search-card label, .select-row { gap: 9px; color: #796878; font-size: 11px; font-weight: 550; }
 .download-search-card input { padding: 0 12px; }
 .download-search-card .spotify-primary { min-height: 40px; margin-top: 16px; }
@@ -548,6 +569,9 @@ input[type="range"] { accent-color: #edb094; cursor: pointer; }
   .library-tools { grid-template-columns: 1fr; gap: 10px; }
   .track-row, .track-table-heading { grid-template-columns: 20px 36px minmax(0, 1fr) 26px; gap: 8px; padding-left: 8px; padding-right: 8px; }
   .track-row > .track-format, .track-table-heading > span:nth-child(4) { display: none; }
+  .library-page .track-table-heading, .library-page .track-row:has(.library-track-actions) {
+    grid-template-columns: 20px 36px minmax(0, 1fr) 58px;
+  }
   .track-row.queue-draggable { grid-template-columns: 20px 36px minmax(0, 1fr); }
   .track-cover { width: 36px; height: 36px; border-radius: 8px; }
   .track-copy strong { font-size: 11px; }
