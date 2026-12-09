@@ -11,7 +11,7 @@ import type { useMobilePlaylists } from '../features/playlists/useMobilePlaylist
 import { isDownloadActive } from '../features/downloads/downloadLabels'
 import type { MobileNavigation } from './navigation'
 
-export function MobileScreen({ navigation, snapshot, cloud, cloudPlaylists, appearance, onAppearanceChange, onRefresh, onOpenPlaylist, onOpenSettings }: {
+export function MobileScreen({ navigation, snapshot, cloud, cloudPlaylists, appearance, onAppearanceChange, onRefresh, onOpenPlaylist, onOpenSettings, onOpenQueue }: {
   navigation: MobileNavigation
   snapshot: MobileSnapshot
   cloud: ReturnType<typeof useMobileCloud>
@@ -21,11 +21,12 @@ export function MobileScreen({ navigation, snapshot, cloud, cloudPlaylists, appe
   onRefresh: () => void
   onOpenPlaylist: (playlistId: string) => void
   onOpenSettings: () => void
+  onOpenQueue: () => void
 }) {
   if (navigation.overlay === 'settings') {
     return <SettingsScreen snapshot={snapshot} cloud={cloud} appearance={appearance} onAppearanceChange={onAppearanceChange} onRefresh={onRefresh} />
   }
-  if (navigation.overlay === 'player') return <PlayerScreen snapshot={snapshot.playback} playlists={snapshot.playlists} folder={snapshot.library.folder} />
+  if (navigation.overlay === 'player') return <PlayerScreen snapshot={snapshot.playback} playlists={snapshot.playlists} folder={snapshot.library.folder} onOpenQueue={onOpenQueue} />
 
   switch (navigation.tab) {
     case 'library': return <LibraryScreen snapshot={snapshot.library} currentTrackId={snapshot.playback.currentTrackId} playlists={snapshot.playlists.playlists} onCloudRemove={cloud.history.user ? cloud.remove : undefined} />

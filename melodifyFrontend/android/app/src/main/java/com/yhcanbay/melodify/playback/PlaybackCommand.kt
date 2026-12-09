@@ -57,7 +57,7 @@ data class PlaybackCommand(
                     PlaybackCommand(type, mode = mode)
                 }
                 "setShuffle" -> PlaybackCommand(type, enabled = json.opt("enabled") as? Boolean ?: error("Karıştırma tercihi gerekli."))
-                "play", "pause", "previous", "next" -> PlaybackCommand(type)
+                "play", "pause", "previous", "previousTrack", "next" -> PlaybackCommand(type)
                 else -> error("Bilinmeyen oynatıcı komutu.")
             }
         }

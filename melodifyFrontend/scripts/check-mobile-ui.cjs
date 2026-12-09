@@ -31,6 +31,12 @@ async function clickMoveAction(label) {
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('dialog[open] button')).find(button => button.textContent === ${JSON.stringify(label)}).click()`)
 }
 
+async function choosePlaylistAction(label) {
+  await click('[aria-label="Liste seçenekleri"]')
+  await waitFor(`document.querySelector('dialog[open] h2')?.textContent === 'Liste seçenekleri'`)
+  await clickMoveAction(label)
+}
+
 async function fill(selector, value) {
   await window.webContents.executeJavaScript(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); const prototype = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
 }
@@ -113,6 +119,41 @@ async function run() {
       !row.querySelector('.mobile-track-button > svg') &&
       !Array.from(document.querySelectorAll('main button')).some(button => ['Sırala', 'Çalana git'].includes(button.textContent));
   })()`))
+
+  await click('.mobile-mini-player')
+  await expectHeading('Şimdi çalıyor')
+  assert.ok(await window.webContents.executeJavaScript(`!document.querySelector('.mobile-tabs') && !document.querySelector('[aria-label="Uygulama ses düzeyi"]')`))
+  const swipeCenter = await window.webContents.executeJavaScript(`(() => { const art = document.querySelector('.mobile-player-art').getBoundingClientRect(); return { x: Math.round((art.left + art.right) / 2), y: Math.round((art.top + art.bottom) / 2) } })()`)
+  window.webContents.debugger.attach('1.3')
+  async function touchSwipe(dx, dy) {
+    const send = (type, touchPoints) => window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type, touchPoints })
+    await send('touchStart', [swipeCenter])
+    await send('touchMove', [{ x: swipeCenter.x + dx / 2, y: swipeCenter.y + dy / 2 }])
+    await send('touchMove', [{ x: swipeCenter.x + dx, y: swipeCenter.y + dy }])
+    await send('touchEnd', [])
+  }
+  await touchSwipe(-98, 4)
+  await waitFor(`window.fixture.commands.at(-1)?.type === 'next' && document.querySelector('.mobile-player-meta h2')?.textContent === 'Parça 00001'`)
+  await touchSwipe(98, 4)
+  await waitFor(`window.fixture.commands.at(-1)?.type === 'previousTrack' && document.querySelector('.mobile-player-meta h2')?.textContent === 'Parça 00000'`)
+  const beforeVertical = await window.webContents.executeJavaScript('window.fixture.commands.length')
+  await touchSwipe(24, 105)
+  assert.equal(await window.webContents.executeJavaScript('window.fixture.commands.length'), beforeVertical)
+  window.webContents.debugger.detach()
+  checks++
+
+  await window.webContents.executeJavaScript(`const volumeButton = document.querySelector('[aria-label="Ses düzeyi"]'); volumeButton.focus(); volumeButton.click()`)
+  await waitFor(`document.querySelector('dialog[open] [aria-label="Uygulama ses düzeyi"]') !== null`)
+  await fill('[aria-label="Uygulama ses düzeyi"]', '0.5')
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Uygulama ses düzeyi"]').dispatchEvent(new KeyboardEvent('keyup', {key:'ArrowLeft',bubbles:true}))`)
+  await waitFor(`window.fixture.commands.at(-1)?.type === 'setVolume' && window.fixture.commands.at(-1)?.volume === 0.5 && document.querySelector('.mobile-volume-control span')?.textContent === '%50'`)
+  await click('dialog > button:last-child')
+  await waitFor(`!document.querySelector('dialog[open]') && document.activeElement?.ariaLabel === 'Ses düzeyi'`)
+  await click('[aria-label="Çalma sırasını aç"]')
+  await expectHeading('Çalma sırası')
+  await waitFor(`document.querySelector('[data-queue-index="0"] [aria-current]') !== null`)
+  checks++
+
   await click('[data-queue-index="0"] .mobile-drag-handle')
   await waitFor(`document.querySelector('dialog[open]') !== null`)
   await clickMoveAction('Aşağı taşı')
@@ -202,7 +243,7 @@ async function run() {
   await expectHeading('Ayarlar')
   await click('[aria-label="Geri"]')
   await expectHeading('Yol müzikleri')
-  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('main button')).find(button => button.textContent === 'Düzenle').click()`)
+  await choosePlaylistAction('Düzenle')
   await waitFor(`document.querySelector('dialog[open] input') === document.activeElement`)
   await fill('dialog input', 'Gece yolculuğu')
   await fill('dialog textarea', 'Türkçe açıklama')
@@ -214,19 +255,19 @@ async function run() {
   await click('dialog button[type="submit"]')
   await waitFor(`document.querySelector('dialog[open]') === null`)
   await expectHeading('Gece yolculuğu')
-  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('main button')).find(button => button.textContent === 'Parça ekle').click()`)
+  await choosePlaylistAction('Parça ekle')
   await fill('dialog input', 'Parça 00003')
   await waitFor(`document.querySelectorAll('dialog .mobile-picker-list li').length === 1`)
   await click('dialog .mobile-picker-list button')
   await waitFor(`document.querySelectorAll('[data-queue-index]').length === 4`)
   await click('dialog > button')
   checks++
-  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('main button')).find(button => button.textContent === 'Listeyi sil').click()`)
+  await choosePlaylistAction('Listeyi sil')
   await waitFor(`document.querySelector('dialog[open]') !== null`)
   await click('dialog > button:last-child')
   await expectHeading('Gece yolculuğu')
   checks++
-  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('main button')).find(button => button.textContent === 'Listeyi sil').click()`)
+  await choosePlaylistAction('Listeyi sil')
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('dialog button')).find(button => button.textContent === 'Listeyi silmeyi onayla').click()`)
   await waitFor(`document.querySelector('dialog[open]') === null`)
   await expectHeading('Liste bulunamadı')
@@ -255,7 +296,20 @@ async function run() {
   await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Parça konumu"]').dispatchEvent(new KeyboardEvent('keyup', {key:'ArrowRight',bubbles:true}))`)
   await waitFor(`window.fixture.commands.at(-1)?.type === 'seek' && window.fixture.commands.at(-1)?.positionMs === 40000`)
   checks++
-  await waitFor(`document.documentElement.scrollWidth <= window.innerWidth`)
+  await waitFor(`document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth`)
+  await click('[aria-label="Ses düzeyi"]')
+  await waitFor(`document.querySelector('dialog[open]')?.scrollWidth === document.querySelector('dialog[open]')?.clientWidth`)
+  await click('dialog > button:last-child')
+  await click('[aria-label="Geri"]')
+  const noHorizontalOverflow = `document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth`
+  for (const [label, heading] of tabs) {
+    await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === ${JSON.stringify(label)}).click()`)
+    await expectHeading(heading)
+    await waitFor(noHorizontalOverflow)
+  }
+  await click('[aria-label="Ayarları aç"]')
+  await expectHeading('Ayarlar')
+  await waitFor(noHorizontalOverflow)
   checks++
   assert.deepEqual(consoleErrors, [], 'Mobil arayüz konsol hatası üretti.')
   checks++

@@ -10,6 +10,9 @@ const snapshot = createPreviewSnapshot()
 snapshot.library.availability = { state: 'available', message: 'Test' }
 snapshot.playback.availability = { state: 'available', message: 'Test' }
 snapshot.playlists.availability = { state: 'available', message: 'Test' }
+snapshot.downloads.availability = { state: 'available', message: 'Test' }
+snapshot.downloads.engineReady = true
+snapshot.settings.downloadFolder = { id: 'fixture-downloads', treeUri: 'content://fixture/tree/downloads', name: 'Uzun isimli müzik indirme klasörü', access: 'granted' }
 snapshot.library.folder = { id: 'fixture-library', treeUri: 'content://fixture/tree/music', name: 'Test kitaplığı', access: 'granted' }
 snapshot.library.tracks = Array.from({ length: 10000 }, (_, index) => ({
   id: `fixture-track-${index}`, libraryId: 'fixture-library', contentUri: `content://fixture/music/${index}`,
@@ -37,6 +40,13 @@ mobilePlatform.playback.dispatch = async (command) => {
     snapshot.playback.durationMs = 100000
   }
   if (command.type === 'play' || command.type === 'pause') snapshot.playback.isPlaying = command.type === 'play'
+  if (command.type === 'next' || command.type === 'previousTrack') {
+    const { queue, currentTrackId } = snapshot.playback
+    const index = queue.findIndex((track) => track.id === currentTrackId)
+    const step = command.type === 'next' ? 1 : -1
+    snapshot.playback.currentTrackId = queue[(index + step + queue.length) % queue.length]?.id ?? null
+    snapshot.playback.positionMs = 0
+  }
   if (command.type === 'seek') snapshot.playback.positionMs = command.positionMs
   if (command.type === 'setVolume') snapshot.playback.volume = command.volume
   if (command.type === 'setRepeat') snapshot.playback.repeat = command.mode

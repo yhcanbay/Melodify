@@ -338,3 +338,10 @@ Bağımlılıkları kilit dosyasından kur
 - Eşleştirme YouTube kimliğini, o yoksa tekil dosya adını kullanıyor. Eksik girdiler sıralarını koruyor. YouTube bağlantısı olan eksikler seçili kitaplığa indirilebiliyor.
 - Oturum açıkken silinen listeler için bulut isteği, yerel silmeyle aynı Room işleminde hesaba bağlanıyor. Bağlantı geri geldiğinde istek yeniden deneniyor.
 - Lint, masaüstü derlemesi, 16 mobil davranış testi, 45 arayüz kontrolü ve 18 Android birim testi geçti. Room 1→4 geçişi eski şema ve örnek kayıtlarla denetlendi. Debug APK güncel mobil paketi içeriyor ve imzası doğrulandı. Bu üç aktarım için telefon ve canlı Supabase doğrulaması açık.
+
+**9 Aralık 2026 · Tam oynatıcı ve mobil arayüz kontrolü**
+
+- Tam oynatıcı büyük kapak, parça bilgisi, konum ve kısa yol simgeleriyle yenilendi. Kapak veya parça bilgisi üstünde sola kaydırma sonraki, sağa kaydırma önceki sıradaki parçayı açıyor. Ses düzeyi hoparlör düğmesiyle alttan açılan panelde ayarlanıyor. Sıra düğmesi seçili parçayı görünür alana getiriyor.
+- Kitaplık, Sıra ve mini oynatıcı aynı sanatçı/albüm gösterimini kullanıyor. Yüklenen kapaklar yer tutucunun üzerine geliyor. Liste işlemleri seçenekler menüsünde ve Ayarlar’daki açılır bölümlerde yön işareti var.
+- Önce masaüstü uyarlamalarını içeren APK, ardından tam oynatıcılı APK aynı imzayla Android 13 telefona kuruldu. Altı köprü, yeniden açılışta aynı 149 parça kimliği, kitaplık arama ve JPEG kapak doğrulandı. Supabase giriş arayüzü açılabilir durumda. Canlı eşitleme için oturum açılmadı. Cihazdaki indirme araçları hazırlanmamış ve canlı indirme denenmedi.
+- Telefonda iki yönlü yatay kaydırma, dikey hareketin parçayı koruması, oynat/duraklat, ses sürgüsü, Android geri davranışı ve Sıra’ya geçiş doğrulandı. Deneme sonunda kayıtlı sıra, seçili parça ve ses düzeyi geri yüklendi. Beş ana görünümde 360 CSS piksel genişlikte taşma görülmedi ve 24 piksel yazı boyutunda oynatıcı kontrol edildi. Lint, 16 mobil davranış testi, 53 arayüz kontrolü, 18 Android birim testi ve imzalı APK derlemesi geçti.

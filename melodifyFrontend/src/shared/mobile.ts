@@ -162,7 +162,7 @@ export type FolderSelection = { canceled: true } | { canceled: false; folder: Mo
 
 export type MobilePlaybackCommand =
   | { type: 'loadQueue'; tracks: MobileTrack[]; startTrackId: string; shuffled?: boolean }
-  | { type: 'play' | 'pause' | 'previous' | 'next' }
+  | { type: 'play' | 'pause' | 'previous' | 'previousTrack' | 'next' }
   | { type: 'seek'; positionMs: number }
   | { type: 'selectTrack'; trackId: string }
   | { type: 'setVolume'; volume: number }

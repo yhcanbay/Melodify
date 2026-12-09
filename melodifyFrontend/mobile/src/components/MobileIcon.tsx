@@ -6,12 +6,18 @@ const paths = {
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z',
   music: 'M9 18V5l11-2v13M9 8l11-2M9 18a3 3 0 1 1-3-3c2 0 3 1 3 3M20 16a3 3 0 1 1-3-3c2 0 3 1 3 3',
   back: 'M15 5l-7 7 7 7',
+  down: 'm6 9 6 6 6-6',
   play: 'M8 4l12 8-12 8z',
   pause: 'M7 4h3v16H7zM14 4h3v16h-3z',
   previous: 'M5 5v14m14-14L8 12l11 7z',
   next: 'M19 5v14M5 5l11 7-11 7z',
   drag: 'M5 7h14M5 12h14M5 17h14',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  heart: 'M20.8 4.8a5.5 5.5 0 0 0-7.8 0L12 5.9l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.4a5.5 5.5 0 0 0 0-7.8z',
+  shuffle: 'M3 6h3c5 0 6 12 11 12h4m-3-3 3 3-3 3M3 18h3c1.5 0 2.7-1.2 3.7-2.8M14.3 8.8C15.3 7.2 16.5 6 18 6h3m-3-3 3 3-3 3',
+  repeat: 'M3 11V8a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 5v3a3 3 0 0 1-3 3H4m3 3-3-3 3-3',
+  volume: 'M3 9v6h4l5 4V5L7 9zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12',
+  muted: 'M3 9v6h4l5 4V5L7 9zm13 1 5 5m0-5-5 5',
 } as const
 
 export type MobileIconName = keyof typeof paths

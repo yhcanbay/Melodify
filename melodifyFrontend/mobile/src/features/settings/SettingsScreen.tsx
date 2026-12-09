@@ -45,7 +45,7 @@ export function SettingsScreen({ snapshot, cloud, appearance, onAppearanceChange
 
   return (
     <>
-      <section className="mobile-settings-card" aria-labelledby="appearance-title">
+      <section className="mobile-settings-card mobile-appearance-card" aria-labelledby="appearance-title">
         <h2 id="appearance-title">Görünüm</h2>
         <label>Tema<select value={appearance.theme} onChange={(event) => onAppearanceChange({ ...appearance, theme: event.target.value === 'light' ? 'light' : 'dark' })}><option value="dark">Koyu</option><option value="light">Açık</option></select></label>
         <label>Arka plan<select value={appearance.background} onChange={(event) => {
@@ -56,7 +56,6 @@ export function SettingsScreen({ snapshot, cloud, appearance, onAppearanceChange
       <section className="mobile-settings-card" aria-labelledby="folders-title">
         <h2 id="folders-title">Klasörler</h2>
         <dl><div><dt>Kitaplık</dt><dd>{snapshot.library.folder?.name ?? 'Henüz seçilmedi'}</dd></div><div><dt>İndirme hedefi</dt><dd>{snapshot.settings.downloadFolder?.name ?? 'Henüz seçilmedi'}</dd></div></dl>
-        <p>Kitaplık klasörünü Kitaplık ekranından, indirme hedefini Ara ve indir ekranından ayrı ayrı seçebilirsin.</p>
         {mobilePlatform.kind === 'android' && <div className="mobile-button-row"><button className="mobile-action-button" disabled={busy} onClick={() => { void pickFolder('library') }}>Kitaplık klasörünü değiştir</button><button className="mobile-action-button" disabled={busy} onClick={() => { void pickFolder('download') }}>İndirme klasörünü değiştir</button></div>}
         {folderError && <p className="mobile-error" role="alert">{folderError}</p>}
       </section>

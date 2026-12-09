@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { MobileLibrarySnapshot, MobilePlaylist, MobilePlaylistCommand, MobilePlaylistsSnapshot, MobileTrack } from '../../../../src/shared/mobile'
 import { FeaturePlaceholder } from '../../components/FeaturePlaceholder'
 import { MobileDialog } from '../../components/MobileDialog'
+import { MobileIcon } from '../../components/MobileIcon'
 import { TrackArtwork } from '../../components/TrackArtwork'
 import { mobilePlatform } from '../../platform'
 import { describePlatformError } from '../../platform/errors'
@@ -29,7 +30,7 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
   downloadBusy: boolean
   engineReady: boolean
 }) {
-  const [dialog, setDialog] = useState<'create' | 'edit' | 'delete' | 'add' | null>(null)
+  const [dialog, setDialog] = useState<'create' | 'edit' | 'delete' | 'add' | 'options' | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState('')
@@ -119,7 +120,8 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
           <ul className="mobile-playlist-cards" aria-label="Çalma listeleri">
             {snapshot.playlists.map((playlist) => <li key={playlist.id}><button type="button" onClick={() => onOpen(playlist.id)}>
               <PlaylistCover playlist={playlist} tracks={trackMap} accessible={accessible} />
-              <span><strong>{playlist.name}</strong><small>{playlist.trackIds.length} parça</small><span>{playlist.description}</span></span>
+              <span className="mobile-playlist-card-copy"><strong>{playlist.name}</strong><small>{playlist.trackIds.length} parça</small>{playlist.description && <span>{playlist.description}</span>}</span>
+              <MobileIcon name="back" />
             </button></li>)}
           </ul>
           {!snapshot.playlists.length && <p>Henüz listen yok. İlk listeni oluşturarak başlayabilirsin.</p>}
@@ -129,12 +131,10 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
         <>
           {selected.description && <p className="mobile-description">{selected.description}</p>}
           <p className="mobile-list-status">{selected.trackIds.length} parça · {playable.length} oynatılabilir</p>
-          <div className="mobile-button-row">
+          <div className="mobile-button-row mobile-playlist-actions">
             <button className="mobile-action-button" disabled={busy || !playable.length || !accessible} onClick={() => { void play(false) }}>Çal</button>
             <button className="mobile-action-button" disabled={busy || playable.length < 2 || !accessible} onClick={() => { void play(true) }}>Karışık çal</button>
-            <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('edit')}>Düzenle</button>
-            <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('add')}>Parça ekle</button>
-            <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('delete')}>Listeyi sil</button>
+            <button type="button" className="mobile-icon-button" aria-label="Liste seçenekleri" aria-haspopup="dialog" onClick={() => openDialog('options')}><MobileIcon name="more" /></button>
             {canDownload && <button className="mobile-action-button" disabled={busy || downloadBusy || !accessible || !engineReady} onClick={() => { void downloadMissing() }}>Eksik parçaları indir</button>}
           </div>
           {missing.length > 0 && <p className="mobile-list-status">{missing.length} parça bu cihazda eksik.</p>}
@@ -144,6 +144,13 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
       )}
       {status && <p role="status">{status}</p>}
       {error && !dialog && <p className="mobile-error" role="alert">{error}</p>}
+      {dialog === 'options' && selected && <MobileDialog title="Liste seçenekleri" busy={busy} cancelLabel="Kapat" onCancel={() => setDialog(null)}>
+        <div className="mobile-button-row">
+          <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('edit')}>Düzenle</button>
+          <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('add')}>Parça ekle</button>
+          <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => openDialog('delete')}>Listeyi sil</button>
+        </div>
+      </MobileDialog>}
       {(dialog === 'create' || (dialog === 'edit' && selected)) && <PlaylistEditor key={dialog} playlist={dialog === 'edit' ? selected! : null} pending={busy} error={error} onCancel={() => setDialog(null)} onSave={(name, description) => dispatch(dialog === 'edit' ? { type: 'update', playlistId: selected!.id, name, description } : { type: 'create', libraryId: folder!.id, name, description })} />}
       {dialog === 'delete' && selected && <MobileDialog title="Liste silinsin mi?" busy={busy} onCancel={() => setDialog(null)}><p>“{selected.name}” listesi kaldırılacak. Ses dosyaları korunur.</p>{cloud.signedIn && <p>Bulut yedeği de hesabından kaldırılacak.</p>}{error && <p role="alert">{error}</p>}<button className="mobile-action-button" disabled={busy} onClick={() => { void deletePlaylist(selected) }}>Listeyi silmeyi onayla</button></MobileDialog>}
       {dialog === 'add' && selected && <MobileDialog title="Listeye parça ekle" busy={busy} onCancel={() => setDialog(null)}><label className="mobile-form">Parça ara<input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label><p>{candidates.length} uygun parça</p><ul className="mobile-picker-list">{candidates.slice(0, 50).map((track) => <li key={track.id}><button className="mobile-action-button" disabled={busy} onClick={() => { void dispatch({ type: 'addTrack', playlistId: selected.id, trackId: track.id }) }}>{track.title} ekle</button></li>)}</ul>{candidates.length > 50 && <p>Daha fazla parça için aramanı daralt.</p>}{error && <p role="alert">{error}</p>}</MobileDialog>}

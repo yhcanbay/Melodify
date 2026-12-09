@@ -178,6 +178,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
             "pause" -> player.pause()
             "next" -> next()
             "previous" -> previous()
+            "previousTrack" -> previous(positionMs = 0)
             "seek" -> player.seekTo(command.positionMs.coerceAtMost(duration().takeIf { it > 0 } ?: command.positionMs))
             "selectTrack" -> {
                 val index = queue.indexOfFirst { it.id == command.trackId }
@@ -278,7 +279,9 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         }.toString())
     }
 
-    fun previous() { if (queue.isNotEmpty()) seekLogical(QueueRules.manualPrevious(currentIndex(), queue.size, player.currentPosition), 0, player.playWhenReady) }
+    fun previous(positionMs: Long = player.currentPosition) {
+        if (queue.isNotEmpty()) seekLogical(QueueRules.manualPrevious(currentIndex(), queue.size, positionMs), 0, player.playWhenReady)
+    }
 
     fun selectPhysical(index: Int, position: Long) {
         if (index >= 0 && queue.isNotEmpty()) seekLogical(QueueRules.logicalIndex(index, repeat).coerceIn(queue.indices), position.coerceAtLeast(0), player.playWhenReady)

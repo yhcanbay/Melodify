@@ -46,7 +46,7 @@ export function DownloadsScreen({ snapshot, folder }: { snapshot: MobileDownload
           {snapshot.persistenceError && <p className="mobile-error" role="alert">{snapshot.persistenceError}</p>}
           <div className="mobile-download-target">
             <span>İndirme klasörü<strong>{folder?.name ?? 'Henüz seçilmedi'}</strong></span>
-            <button type="button" className="mobile-action-button" disabled={busy} onClick={() => { void perform(() => mobilePlatform.settings.pickDownloadFolder()) }}>Klasör seç</button>
+            <button type="button" className="mobile-action-button" aria-label={folder ? 'İndirme klasörünü değiştir' : 'İndirme klasörü seç'} disabled={busy} onClick={() => { void perform(() => mobilePlatform.settings.pickDownloadFolder()) }}>{folder ? 'Değiştir' : 'Klasör seç'}</button>
           </div>
           {folder?.access === 'revoked' && <p role="alert">Klasör izni kayboldu. Klasörü yeniden seç.</p>}
           {snapshot.search.state === 'searching' && (

@@ -85,7 +85,7 @@ export function MobileApp() {
         <header className="mobile-screen-header">
           {(navigation.overlay || navigation.playlistId) && (
             <button type="button" className="mobile-icon-button" aria-label="Geri" onClick={goBack}>
-              <MobileIcon name="back" />
+              <MobileIcon name={screen === 'player' ? 'down' : 'back'} />
             </button>
           )}
           <h1 id="mobile-screen-title" title={title}>{title}</h1>
@@ -116,11 +116,12 @@ export function MobileApp() {
             onRefresh={refresh}
             onOpenPlaylist={(playlistId) => navigate({ type: 'openPlaylist', playlistId })}
             onOpenSettings={() => navigate({ type: 'openSettings' })}
+            onOpenQueue={() => navigate({ type: 'selectTab', tab: 'queue' })}
           />
         )}
       </main>
-      <footer className="mobile-footer">
-        {snapshot && navigation.overlay !== 'player' && <MiniPlayer snapshot={snapshot.playback} onOpen={() => navigate({ type: 'openPlayer' })} />}
+      {screen !== 'player' && <footer className="mobile-footer">
+        {snapshot && <MiniPlayer snapshot={snapshot.playback} onOpen={() => navigate({ type: 'openPlayer' })} />}
         <nav className="mobile-tabs" aria-label="Ana gezinme">
           {MOBILE_TABS.map((tab) => (
             <button
@@ -134,7 +135,7 @@ export function MobileApp() {
             </button>
           ))}
         </nav>
-      </footer>
+      </footer>}
     </div>
   )
 }

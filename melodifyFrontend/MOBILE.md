@@ -144,9 +144,11 @@ Room `2.8.5`, Kotlin ile uyumlu KSP `2.2.10-2.0.2` kullanır. Şema `android/app
 
 Kapaklar önce gömülü görselden, ardından aynı adlı veya klasörün `cover`/`folder` görselinden okunur. En fazla 384 px JPEG üretilir; önbellek 8 MB bellekle sınırlıdır. Disk önbelleği veya kullanıcı dosyası temizliği yapılmaz. Salt okunur, dışa kapalı ContentProvider üzerinden WebView'a aktarılır. Kitaplık listesi görünür satırlar ve küçük bir tamponla sanallaştırılır; Home/End ve ok tuşları odağı taşır. Ortak kapak istekleri 128 girişle sınırlıdır. Adım 4'te arayüz ve mevcut native işlevlerin telefon UX kontrolü tamamlanmıştır; native listelerin gerçek cihaz kabulü adım 6'da kalır.
 
-`check:mobile-ui` ayrıca Android paketine girmeyen ayrı bir test girişi derler. 10.000 parçayla sınırlı DOM/kapak isteği, arama, klavye odağı, mini/tam oynatıcı, kuyruk sürüklemesi, liste diyalogları/hata kurtarması ve büyük yazı dahil 45 kontrol çalışır. `tsconfig.mobile-tests.json` fixture'ın tiplerini ayrıca denetler. Liste işlemleri bu testte bellekte uygulanır.
+`check:mobile-ui` ayrıca Android paketine girmeyen ayrı bir test girişi derler. 10.000 parçayla sınırlı DOM/kapak isteği, arama, mini/tam oynatıcı, dokunarak parça geçişi, ses paneli, kuyruk sürüklemesi, liste diyalogları ve büyük yazı dahil 53 kontrol çalışır. `tsconfig.mobile-tests.json` test verisinin tiplerini de denetler. Liste işlemleri bu testte bellekte uygulanır.
 
 Liste kartı, ayrıntı ve düzenleme işlemleri Android’de Room’a bağlıdır. Geri gezinme, liste ayrıntısını ve açık diyalogları korur. Sürgüler hareket bitiminde komut gönderir. Sıra, sanallaştırılmış tek liste olarak görünür ve açıldığında çalan parçaya kaydırılır. Ayarlar’daki klasör düğmeleri kitaplık ve indirme hedefini ayrı tutar.
+
+Mini oynatıcıya dokunarak tam oynatıcıyı açın. Kapağın veya parça adının üzerinde sola kaydırmak sonraki, sağa kaydırmak önceki parçaya geçer. Hoparlör simgesi uygulama sesi panelini açar. Sıra simgesi seçili parçayı çalma sırasında gösterir.
 
 Gerçek cihazda `--phone-ui-test`; kapak, mini/tam oynatıcı, sürgünün native konumla eşleşmesi, ilk ekrandaki temel düğmeler, erişilebilirlik ağacı, büyük yazı ve kendi Activity geri dispatcher'ını doğrular. `--keyboard-test` yalnız Melodify arama alanına dokunup gerçek Android klavyesinde alanın görünürlüğünü kontrol eder. Raporlar `.cache/device-checks/android-phone-ui.json` ve `android-keyboard.json`; tam oynatıcı görüntüsü `mobile-player.png` olur. Sistem erişilebilirlik/yazı ayarları değiştirilmez.
 

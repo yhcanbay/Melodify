@@ -30,5 +30,8 @@ export function TrackArtwork({ track, accessible = true, className = '' }: { tra
     return () => { disposed = true }
   }, [trackId, contentUri, access, modifiedTimeMs, sizeBytes, accessible, key])
 
-  return <span className={`mobile-artwork ${className}`}>{cover?.key === key && accessible && access === 'available' ? <img src={cover.uri} alt="" loading="lazy" onError={() => setCover(null)} /> : <MobileIcon name="music" />}</span>
+  return <span className={`mobile-artwork ${className}`}>
+    <MobileIcon name="music" />
+    {cover?.key === key && accessible && access === 'available' && <img src={cover.uri} alt="" loading="lazy" onError={() => setCover(null)} />}
+  </span>
 }
