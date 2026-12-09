@@ -140,6 +140,19 @@ export function assertMobileSnapshot(value: unknown): asserts value is MobileSna
     for (const field of ['id', 'libraryId', 'name', 'description', 'createdAt', 'updatedAt']) text(playlist[field])
     array(playlist.trackIds)
     playlist.trackIds.forEach(text)
+    if (playlist.entries !== undefined) {
+      array(playlist.entries)
+      check(playlist.entries.length === playlist.trackIds.length)
+      for (const [index, entry] of playlist.entries.entries()) {
+        record(entry)
+        for (const field of ['id', 'title', 'fileName', 'extension']) text(entry[field])
+        check(entry.id === playlist.trackIds[index])
+        nullableText(entry.trackId)
+        nullableText(entry.addedAt)
+        nullableText(entry.youtubeId)
+        check(entry.youtubeId === null || (typeof entry.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(entry.youtubeId)))
+      }
+    }
   }
   choice(settings.platform, ['android', 'web'])
   text(settings.appVersion)

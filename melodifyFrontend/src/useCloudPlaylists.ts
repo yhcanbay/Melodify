@@ -20,12 +20,21 @@ export function useCloudPlaylists(
   playlists: Playlist[] | null,
   resolveTrack: Parameters<typeof toCloudPlaylist>[1],
 ) {
+  const backups = useMemo(
+    () => playlists?.map((playlist) => toCloudPlaylist(playlist, resolveTrack)) ?? null,
+    [playlists, resolveTrack],
+  )
+  return useCloudPlaylistSync(userId, backups)
+}
+
+export type CloudPlaylistRemovals = {
+  pending(userId: string): Promise<string[]>
+  acknowledge(userId: string, ids: string[]): Promise<void>
+}
+
+export function useCloudPlaylistSync(userId: string | undefined, backups: CloudPlaylist[] | null, outbox?: CloudPlaylistRemovals) {
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ userId: string; status: string; error?: string } | null>(null)
-  const backups = useMemo(
-    () => userId && playlists?.map((playlist) => toCloudPlaylist(playlist, resolveTrack)),
-    [playlists, resolveTrack, userId],
-  )
 
   useEffect(() => {
     const client = supabase
@@ -39,7 +48,8 @@ export function useCloudPlaylists(
       if (signal.aborted || busy) return
       busy = true
       try {
-        const removed = readRemovals(userId)
+        const removed = outbox ? await outbox.pending(userId) : readRemovals(userId)
+        if (signal.aborted) return
         if (uploaded && !removed.length) return
         setState({ userId, status: 'Çalma listeleri eşitleniyor…' })
 
@@ -51,7 +61,8 @@ export function useCloudPlaylists(
           }).abortSignal(signal)
           if (error) throw error
           if (signal.aborted) return
-          localStorage.setItem(removalsKey(userId), JSON.stringify(readRemovals(userId).filter((id) => !ids.includes(id))))
+          if (outbox) await outbox.acknowledge(userId, ids)
+          else localStorage.setItem(removalsKey(userId), JSON.stringify(readRemovals(userId).filter((id) => !ids.includes(id))))
         }
 
         if (backups && !uploaded) {
@@ -88,7 +99,7 @@ export function useCloudPlaylists(
       window.clearInterval(retry)
       window.removeEventListener('online', sync)
     }
-  }, [backups, revision, userId])
+  }, [backups, outbox, revision, userId])
 
   const remove = (id: string) => {
     if (!userId) return
@@ -112,7 +123,7 @@ export function useCloudPlaylists(
       cursor = data[data.length - 1].playlist_id
     }
     signal.throwIfAborted()
-    const removed = new Set(readRemovals(userId))
+    const removed = new Set(outbox ? await outbox.pending(userId) : readRemovals(userId))
     return result.filter(({ id }) => !removed.has(id))
   }
 

@@ -23,7 +23,10 @@ data class PlaybackCommand(
                     require(ids.all(uuid::matches) && ids.distinct().size == ids.size) { "Parça kimlikleri geçersiz." }
                     val start = json.opt("startTrackId") as? String
                     require(start != null && start in ids) { "Başlangıç parçası kuyrukta olmalı." }
-                    PlaybackCommand(type, ids, start)
+                    val shuffled = if (json.has("shuffled")) {
+                        json.opt("shuffled") as? Boolean ?: error("Karıştırma tercihi geçersiz.")
+                    } else false
+                    PlaybackCommand(type, ids, start, enabled = shuffled)
                 }
                 "selectTrack" -> {
                     val id = json.opt("trackId") as? String

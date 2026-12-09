@@ -177,6 +177,8 @@ svg { width: 24px; height: 24px; flex-shrink: 0; }
 .mobile-playlist-cards strong, .mobile-playlist-cards small { display: block; }
 .mobile-playlist-cards small { margin: 2px 0; color: var(--mobile-muted); }
 .mobile-playlist-art { flex-shrink: 0; width: 38px; height: 38px; background: var(--mobile-active); border-radius: 6px; }
+.mobile-playlist-collage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); overflow: hidden; }
+.mobile-playlist-collage .mobile-artwork svg { width: 14px; height: 14px; }
 .mobile-picker-list button { width: 100%; margin-top: 8px; overflow-wrap: anywhere; }
 .mobile-library-folder summary { min-height: 48px; padding: 13px 4px; cursor: pointer; overflow-wrap: anywhere; font-size: .8125rem; color: var(--mobile-muted); }
 .mobile-library-folder .mobile-button-row { margin: 0 0 6px; }

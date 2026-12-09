@@ -11,7 +11,7 @@ const syncStatus = {
 
 export function CloudSettings({ cloud, downloadBusy }: { cloud: ReturnType<typeof useMobileCloud>; downloadBusy: boolean }) {
   const { history, library } = cloud
-  const [confirm, setConfirm] = useState<{ video_id: string; title: string } | null>(null)
+  const [confirm, setConfirm] = useState<{ video_id: string; title: string; userId: string } | null>(null)
   const [visibleMissing, setVisibleMissing] = useState(25)
   const busy = downloadBusy || cloud.busy
   function signIn(event: FormEvent<HTMLFormElement>) {
@@ -34,7 +34,7 @@ export function CloudSettings({ cloud, downloadBusy }: { cloud: ReturnType<typeo
           </>
         ) : (
           <form className="mobile-form" onSubmit={signIn}>
-            <p>Giriş yaptığında YouTube bağlantılı parçalar ve hesaba bağlanmamış dinlemeler eşitlenir.</p>
+            <p>Giriş yaptığında YouTube bağlantılı parçalar, çalma listeleri ve hesaba bağlanmamış dinlemeler eşitlenir.</p>
             <label>E-posta<input name="email" type="email" autoComplete="username" required /></label>
             <label>Parola<input name="password" type="password" autoComplete="current-password" required /></label>
             <button type="submit" className="mobile-action-button" disabled={history.authBusy}>Giriş yap ve eşitle</button>
@@ -67,7 +67,9 @@ export function CloudSettings({ cloud, downloadBusy }: { cloud: ReturnType<typeo
               <summary>Bu kitaplıkta eksik parçalar</summary>
               <ul className="mobile-cloud-tracks">
                 {library.missing.slice(0, visibleMissing).map((track) => (
-                  <li key={track.video_id}><span>{track.title}</span><button className="mobile-action-button" disabled={busy || library.status !== 'ready'} onClick={() => setConfirm(track)}>Buluttan kaldır</button></li>
+                  <li key={track.video_id}><span>{track.title}</span><button className="mobile-action-button" disabled={busy || library.status !== 'ready'} onClick={() => {
+                    if (history.user) setConfirm({ ...track, userId: history.user.id })
+                  }}>Buluttan kaldır</button></li>
                 ))}
               </ul>
               {visibleMissing < library.missing.length && <button className="mobile-action-button" onClick={() => setVisibleMissing((count) => count + 25)}>Daha fazla göster</button>}
@@ -75,7 +77,7 @@ export function CloudSettings({ cloud, downloadBusy }: { cloud: ReturnType<typeo
           )}
         </details>
       )}
-      {confirm && history.user && (
+      {confirm && history.user?.id === confirm.userId && (
         <MobileDialog title="Parça buluttan kaldırılsın mı?" busy={false} onCancel={() => setConfirm(null)}>
           <p>“{confirm.title}” bulut kitaplığından kaldırılacak. Cihazlardaki dosyalar korunur.</p>
           <button className="mobile-action-button" onClick={() => { cloud.remove(confirm.video_id); setConfirm(null) }}>Buluttan kaldır</button>

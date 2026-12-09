@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import type { MobileLibrarySnapshot, MobileTrack } from '../../../../src/shared/mobile'
+import type { MobileLibrarySnapshot, MobilePlaylist, MobileTrack } from '../../../../src/shared/mobile'
 import { FeaturePlaceholder } from '../../components/FeaturePlaceholder'
 import { MobileDialog } from '../../components/MobileDialog'
 import { mobilePlatform } from '../../platform'
 import { describePlatformError } from '../../platform/errors'
 import { VirtualTrackList } from './VirtualTrackList'
+import { playlistContains } from '../playlists/playlistTracks'
 
 const accessMessages = {
   revoked: 'Kitaplık izni kaldırılmış. Erişmek için klasörü yeniden seç.',
@@ -14,8 +15,9 @@ const accessMessages = {
 }
 const trackOrder = new Intl.Collator('tr')
 
-export function LibraryScreen({ snapshot, currentTrackId, onCloudRemove }: {
+export function LibraryScreen({ snapshot, currentTrackId, playlists, onCloudRemove }: {
   snapshot: MobileLibrarySnapshot; currentTrackId: string | null; onCloudRemove?: (id: string) => void
+  playlists: MobilePlaylist[]
 }) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('title')
@@ -23,6 +25,7 @@ export function LibraryScreen({ snapshot, currentTrackId, onCloudRemove }: {
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [options, setOptions] = useState<MobileTrack | null>(null)
+  const [choosingPlaylist, setChoosingPlaylist] = useState(false)
   const orderedTracks = useMemo(() => [...snapshot.tracks].sort((a, b) => {
     if (sort === 'modified') return b.modifiedTimeMs - a.modifiedTimeMs
     return sort === 'path' ? trackOrder.compare(a.relativePath, b.relativePath) : trackOrder.compare(a.title, b.title)
@@ -53,6 +56,23 @@ export function LibraryScreen({ snapshot, currentTrackId, onCloudRemove }: {
       const result = await mobilePlatform.library.trashTrack({ trackId: track.id, libraryId: track.libraryId })
       setOptions(null)
       if (!result.canceled && result.removedVideoId) onCloudRemove?.(result.removedVideoId)
+    })
+  }
+
+  function closeOptions() {
+    setOptions(null)
+    setChoosingPlaylist(false)
+  }
+
+  async function changePlaylist(playlist: MobilePlaylist, track: MobileTrack) {
+    await perform(async () => {
+      const exists = playlistContains(playlist, track)
+      const entry = playlist.entries?.find((item) => item.trackId === track.id ||
+        (track.youtubeId !== null && item.youtubeId === track.youtubeId))
+      await mobilePlatform.playlists.dispatch({
+        type: exists ? 'removeTrack' : 'addTrack', playlistId: playlist.id, libraryId: playlist.libraryId,
+        trackId: exists ? entry?.id ?? track.id : track.id,
+      })
     })
   }
 
@@ -91,11 +111,23 @@ export function LibraryScreen({ snapshot, currentTrackId, onCloudRemove }: {
         </>
       )}
       {options && (
-        <MobileDialog title={options.title} busy={pending} onCancel={() => setOptions(null)}>
-          <p>Android bu parçayı çöp kutusuna taşımadan önce onay ister.</p>
-          {onCloudRemove && options.youtubeId && <p>Bu, kitaplıktaki son kopyaysa parça bulut hesabından da kaldırılır.</p>}
+        <MobileDialog title={choosingPlaylist ? 'Çalma listeleri' : options.title} busy={pending} onCancel={closeOptions}>
           {error && <p role="alert">{error}</p>}
-          <button className="mobile-action-button" disabled={pending} onClick={() => { void trash(options) }}>Çöp kutusuna taşı</button>
+          {choosingPlaylist ? (
+            <ul className="mobile-cloud-tracks">
+              {playlists.map((playlist) => (
+                <li key={playlist.id}><span>{playlist.name}</span><button className="mobile-action-button" disabled={pending}
+                  onClick={() => { void changePlaylist(playlist, options) }}>{playlistContains(playlist, options) ? 'Listeden çıkar' : 'Listeye ekle'}</button></li>
+              ))}
+            </ul>
+          ) : (
+            <>
+              {playlists.length > 0 && <button className="mobile-action-button" disabled={pending} onClick={() => setChoosingPlaylist(true)}>Çalma listeleri</button>}
+              <p>Android bu parçayı çöp kutusuna taşımadan önce onay ister.</p>
+              {onCloudRemove && options.youtubeId && <p>Bu, kitaplıktaki son kopyaysa parça bulut hesabından da kaldırılır.</p>}
+              <button className="mobile-action-button" disabled={pending} onClick={() => { void trash(options) }}>Çöp kutusuna taşı</button>
+            </>
+          )}
         </MobileDialog>
       )}
     </div>

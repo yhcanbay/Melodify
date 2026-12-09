@@ -21,7 +21,8 @@ export function createWebPlatform(): MobilePlatform {
       search: unavailable, enqueue: unavailable, cancel: unavailable, cancelSearch: unavailable,
       playProbe: unavailable, pauseProbe: unavailable, retry: unavailable, addListener,
     },
-    playlists: { getSnapshot: async () => createPreviewSnapshot().playlists, dispatch: unavailable },
+    playlists: { getSnapshot: async () => createPreviewSnapshot().playlists, dispatch: unavailable, restoreCloud: unavailable,
+      getPendingRemovals: unavailable, markRemovalsSynced: unavailable, addListener },
     settings: {
       getSnapshot: async () => createPreviewSnapshot().settings,
       pickDownloadFolder: unavailable, importCookies: unavailable, deleteCookies: unavailable,

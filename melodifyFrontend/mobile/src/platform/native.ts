@@ -7,7 +7,7 @@ import { manageSubscriptions } from './subscriptions'
 import { assertMobileSnapshot, assertPlaybackPosition, assertPlaybackSnapshot } from './validateSnapshot'
 
 const library = registerPlugin<LibraryBridge>('MelodifyLibrary')
-type NativePlaybackCommand = Exclude<MobilePlaybackCommand, { type: 'loadQueue' }> | { type: 'loadQueue'; trackIds: string[]; startTrackId: string }
+type NativePlaybackCommand = Exclude<MobilePlaybackCommand, { type: 'loadQueue' }> | { type: 'loadQueue'; trackIds: string[]; startTrackId: string; shuffled?: boolean }
 const nativePlayback = registerPlugin<Omit<PlaybackBridge, 'dispatch'> & { dispatch(command: NativePlaybackCommand): Promise<void> }>('MelodifyPlayback')
 const playback: PlaybackBridge = {
   async getSnapshot() {
@@ -22,7 +22,7 @@ const playback: PlaybackBridge = {
   },
   dispatch(command) {
     return nativePlayback.dispatch(command.type === 'loadQueue'
-      ? { type: 'loadQueue', trackIds: command.tracks.map(({ id }) => id), startTrackId: command.startTrackId }
+      ? { type: 'loadQueue', trackIds: command.tracks.map(({ id }) => id), startTrackId: command.startTrackId, shuffled: command.shuffled }
       : command)
   },
   addListener: (event, listener) => nativePlayback.addListener(event, listener),
@@ -53,6 +53,7 @@ export function createAndroidPlatform(): MobilePlatform {
         settings.addListener('snapshotChanged', () => listener()),
         playback.addListener('snapshotChanged', () => listener('playback')),
         downloads.addListener('snapshotChanged', () => listener()),
+        playlists.addListener('snapshotChanged', () => listener()),
       ], onError)
     },
   }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import type { MobileTrack } from '../../../../src/shared/mobile'
 import { MobileDialog } from '../../components/MobileDialog'
 import { MobileIcon } from '../../components/MobileIcon'
 import { TrackRow } from '../../components/TrackRow'
 import { useTrackViewport } from '../../components/useTrackViewport'
+import { playlistRowId } from '../playlists/playlistTracks'
+import type { PlaylistRow } from '../playlists/playlistTracks'
 
 type Drop = { from: number; boundary: number }
 type Drag = Drop & { pointerId: number; startY: number; y: number; moving: boolean; ids: string[] }
@@ -14,7 +15,7 @@ function destination({ from, boundary }: Drop) {
 }
 
 export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onSelect, onReorder }: {
-  tracks: MobileTrack[]
+  tracks: PlaylistRow[]
   currentTrackId?: string | null
   showTrackCount?: boolean
   pending: boolean
@@ -27,14 +28,14 @@ export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onS
   const frame = useRef(0)
   const currentIndex = currentTrackId ? tracks.findIndex((track) => track.id === currentTrackId) : -1
   const { viewport, fontProbe, start, end, rowHeight, syncScroll, reveal } = useTrackViewport(tracks.length, 58, currentIndex)
-  const moveIndex = moveTrackId ? tracks.findIndex((track) => track.id === moveTrackId) : -1
+  const moveIndex = moveTrackId ? tracks.findIndex((track) => playlistRowId(track) === moveTrackId) : -1
   const canSort = tracks.length > 1
 
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
   function move(from: number, to: number) {
     if (pending || from === to) return
-    const ids = tracks.map(({ id }) => id)
+    const ids = tracks.map(playlistRowId)
     const [id] = ids.splice(from, 1)
     ids.splice(to, 0, id)
     onReorder(ids)
@@ -57,7 +58,7 @@ export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onS
   function startDrag(event: PointerEvent<HTMLButtonElement>, from: number) {
     if (pending || !event.isPrimary || event.button !== 0) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    dragRef.current = { from, boundary: from, pointerId: event.pointerId, startY: event.clientY, y: event.clientY, moving: false, ids: tracks.map(({ id }) => id) }
+    dragRef.current = { from, boundary: from, pointerId: event.pointerId, startY: event.clientY, y: event.clientY, moving: false, ids: tracks.map(playlistRowId) }
   }
 
   function updateBoundary(element: HTMLDivElement, drag: Drag) {
@@ -103,7 +104,7 @@ export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onS
     if (!drag.moving) return
     cancelAnimationFrame(frame.current)
     setDrop(null)
-    if (canceled || drag.ids.length !== tracks.length || drag.ids.some((id, index) => tracks[index].id !== id)) return
+    if (canceled || drag.ids.length !== tracks.length || drag.ids.some((id, index) => playlistRowId(tracks[index]) !== id)) return
     move(drag.from, destination(drag))
   }
 
@@ -122,14 +123,14 @@ export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onS
           {tracks.slice(start, end).map((track, offset) => {
             const index = start + offset
             return (
-              <TrackRow key={track.id} track={track} current={track.id === currentTrackId} disabled={pending || !!drop}
-                onPlay={() => onSelect(track.id)} index={index} total={tracks.length} height={rowHeight} data-queue-index={index}
+              <TrackRow key={playlistRowId(track)} track={track} current={track.id === currentTrackId} disabled={pending || !!drop}
+                onPlay={() => onSelect(playlistRowId(track))} index={index} total={tracks.length} height={rowHeight} data-queue-index={index}
                 data-drop-edge={drop?.boundary === index ? 'before' : index === tracks.length - 1 && drop?.boundary === tracks.length ? 'after' : undefined}
                 data-dragging={drop?.from === index || undefined}
                 action={(
                   <button type="button" className="mobile-icon-button mobile-drag-handle" disabled={pending || !canSort}
                     aria-label={`${track.title} taşı`} aria-haspopup="dialog"
-                    onPointerDown={(event) => startDrag(event, index)} onClick={() => setMoveTrackId(track.id)}>
+                    onPointerDown={(event) => startDrag(event, index)} onClick={() => setMoveTrackId(playlistRowId(track))}>
                     <MobileIcon name="drag" />
                   </button>
                 )} />

@@ -9,6 +9,7 @@ import { initialNavigation, MOBILE_TABS, reduceNavigation } from './navigation'
 import { MobileScreen } from './MobileScreen'
 import { useMobileSnapshot } from './useMobileSnapshot'
 import { useMobileCloud } from '../features/cloud/useMobileCloud'
+import { useMobilePlaylists } from '../features/playlists/useMobilePlaylists'
 
 const screenTitles = {
   library: 'Kitaplığın',
@@ -25,6 +26,7 @@ export function MobileApp() {
   const [backError, setBackError] = useState<string | null>(null)
   const { snapshot, phase, error, subscriptionError, refresh, connectionAttempt } = useMobileSnapshot(mobilePlatform)
   const cloud = useMobileCloud(snapshot)
+  const cloudPlaylists = useMobilePlaylists(cloud.history.user?.id, snapshot)
   const contentRef = useRef<HTMLElement>(null)
 
   const goBack = useCallback(() => {
@@ -108,10 +110,12 @@ export function MobileApp() {
             navigation={navigation}
             snapshot={snapshot}
             cloud={cloud}
+            cloudPlaylists={cloudPlaylists}
             appearance={appearance}
             onAppearanceChange={setAppearance}
             onRefresh={refresh}
             onOpenPlaylist={(playlistId) => navigate({ type: 'openPlaylist', playlistId })}
+            onOpenSettings={() => navigate({ type: 'openSettings' })}
           />
         )}
       </main>

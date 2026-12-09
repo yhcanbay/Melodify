@@ -68,3 +68,20 @@ data class ListeningEventEntity(
     val accountKey: String?,
     val synced: Boolean = false,
 )
+
+@Entity(
+    tableName = "playlists", primaryKeys = ["libraryId", "id"],
+    foreignKeys = [ForeignKey(entity = LibraryEntity::class, parentColumns = ["id"], childColumns = ["libraryId"])],
+)
+data class PlaylistEntity(
+    val libraryId: String,
+    val id: String,
+    val name: String,
+    val description: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val entries: String,
+)
+
+@Entity(tableName = "playlist_removals", primaryKeys = ["accountKey", "playlistId"])
+data class PlaylistRemovalEntity(val accountKey: String, val playlistId: String)

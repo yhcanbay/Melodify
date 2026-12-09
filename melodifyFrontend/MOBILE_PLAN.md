@@ -331,3 +331,10 @@ Bağımlılıkları kilit dosyasından kur
 
 - Mobil gerçekte başlayan YouTube parçalarını Room’a kaydediyor. Ayarlar’dan mevcut Supabase hesabıyla giriş, geçmiş eşitlemesi ve bulut kitaplığını yeniden indirme kullanılabiliyor. Masaüstüyle aynı proje değişkenleri ve mevcut SQL şemaları kullanılıyor.
 - Android desteklediği dosyaları sistem onayıyla çöp kutusuna taşıyor. Seçili kitaplıktaki son yerel kopyanın kaldırılması, giriş yapılan hesabın bulut kaldırma kuyruğuna ekleniyor.
+
+**Masaüstü aktarımı · `a3161bf`**
+
+- Android çalma listeleri ve Beğendiklerim kitaplık bazında Room’da saklanıyor. Masaüstüyle ortak bulut yedeğine yerel dosya yolu gönderilmiyor. Geri yükleme aynı kimlikteki listenin daha yeni sürümünü koruyor.
+- Eşleştirme YouTube kimliğini, o yoksa tekil dosya adını kullanıyor. Eksik girdiler sıralarını koruyor. YouTube bağlantısı olan eksikler seçili kitaplığa indirilebiliyor.
+- Oturum açıkken silinen listeler için bulut isteği, yerel silmeyle aynı Room işleminde hesaba bağlanıyor. Bağlantı geri geldiğinde istek yeniden deneniyor.
+- Lint, masaüstü derlemesi, 16 mobil davranış testi, 45 arayüz kontrolü ve 18 Android birim testi geçti. Room 1→4 geçişi eski şema ve örnek kayıtlarla denetlendi. Debug APK güncel mobil paketi içeriyor ve imzası doğrulandı. Bu üç aktarım için telefon ve canlı Supabase doğrulaması açık.

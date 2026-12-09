@@ -99,6 +99,8 @@ try {
     }
   })()`)
   assertMobileSnapshot(snapshot)
+  const history = await evaluate('window.Capacitor.Plugins.MelodifyHistory.getSnapshot()')
+  assert.ok(Number.isSafeInteger(history.total) && history.total >= 0 && Array.isArray(history.recent))
   if (backgroundStop) {
     await evaluate(`window.Capacitor.Plugins.MelodifyPlayback.dispatch({type:'pause'})`)
     await evaluate(`window.Capacitor.Plugins.MelodifyPlayback.dispatch({type:'setRepeat',mode:'off'})`)
@@ -389,8 +391,8 @@ try {
     await waitFor(`document.querySelector('main h1')?.textContent === 'Kitaplığın'`)
     await evaluate(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Listeler').click()`)
     await waitFor(`document.querySelector('main h1')?.textContent === 'Listelerin'`)
-    assert.equal(await evaluate(`Array.from(document.querySelectorAll('main button')).some(button => button.textContent === 'Yeni liste')`), false, 'Hazır olmayan native liste işlemi görünmemeli.')
-    phoneUiReport = { layout, realArtwork:true, miniPlayer:true, seekSlider:true, accessibleSlider:true, primaryControlsInitiallyVisible:controlsVisible, nativeBackDispatcher:true, folderControls:2, unimplementedPlaylistsHidden:true }
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('main button')).some(button => button.textContent === 'Yeni liste')`), snapshot.playlists.availability.state === 'available', 'Liste düğmesi native kullanılabilirlikle eşleşmiyor.')
+    phoneUiReport = { layout, realArtwork:true, miniPlayer:true, seekSlider:true, accessibleSlider:true, primaryControlsInitiallyVisible:controlsVisible, nativeBackDispatcher:true, folderControls:2, playlistsAvailabilityMatches:true }
     console.log('Telefon arayüzü: gerçek kapak, mini/tam oynatıcı, konum sürgüsü, erişilebilirlik ağacı, büyük yazı ve native geri davranışı doğrulandı.')
   }
   let libraryReport
@@ -458,7 +460,7 @@ try {
     writeFileSync(path.join(reportRoot, 'android-tools.json'), `${JSON.stringify(snapshot.settings, null, 2)}\n`)
     for (const tool of snapshot.settings.tools) console.log(`${tool.name}: ${tool.version} | SHA256 ${tool.sha256}`)
   }
-  console.log(`ARM64 Android API ${snapshot.settings.androidApi}: 5 native köprü, 4 sekme, Ayarlar/geri dönüş ve hata sözleşmeleri doğrulandı.`)
+  console.log(`ARM64 Android API ${snapshot.settings.androidApi}: Native köprüler, 4 sekme, Ayarlar/geri dönüş ve hata sözleşmeleri doğrulandı.`)
   console.log(`Ekran görüntüsü: .cache/device-checks/${screenshotName}`)
   })()
 } catch (error) {

@@ -38,6 +38,10 @@ object ListeningHistory {
         preferences(context).edit().putString("account", key).apply()
     }
 
+    fun requireCurrentAccount(context: Context, key: String) {
+        require(preferences(context).getString("account", null) == key) { "Bulut hesabı değişti." }
+    }
+
     fun record(context: Context, video: String) {
         val url = DownloadInput.sourceUrl(video) ?: return
         val playedAt = System.currentTimeMillis()
@@ -64,7 +68,7 @@ object ListeningHistory {
     }
 
     fun pending(context: Context, key: String): JSArray {
-        require(preferences(context).getString("account", null) == key) { "Dinleme hesabı değişti." }
+        requireCurrentAccount(context, key)
         return events(database(context).claimListeningEvents(key))
     }
 

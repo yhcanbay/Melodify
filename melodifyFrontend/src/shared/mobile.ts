@@ -1,5 +1,5 @@
 import type { Appearance } from './appearance'
-import type { SearchResult } from './melodify'
+import type { ListeningAccount, SearchResult } from './melodify'
 
 export const MOBILE_PROTOCOL_VERSION = 1
 
@@ -109,8 +109,19 @@ export type MobilePlaylist = {
   name: string
   description: string
   trackIds: string[]
+  entries?: MobilePlaylistEntry[]
   createdAt: string
   updatedAt: string
+}
+
+export type MobilePlaylistEntry = {
+  id: string
+  trackId: string | null
+  title: string
+  fileName: string
+  extension: string
+  addedAt: string | null
+  youtubeId: string | null
 }
 
 export type MobilePlaylistsSnapshot = {
@@ -150,7 +161,7 @@ export type MobileSnapshot = {
 export type FolderSelection = { canceled: true } | { canceled: false; folder: MobileFolder }
 
 export type MobilePlaybackCommand =
-  | { type: 'loadQueue'; tracks: MobileTrack[]; startTrackId: string }
+  | { type: 'loadQueue'; tracks: MobileTrack[]; startTrackId: string; shuffled?: boolean }
   | { type: 'play' | 'pause' | 'previous' | 'next' }
   | { type: 'seek'; positionMs: number }
   | { type: 'selectTrack'; trackId: string }
@@ -159,12 +170,14 @@ export type MobilePlaybackCommand =
   | { type: 'setRepeat'; mode: MobileRepeatMode }
   | { type: 'setShuffle'; enabled: boolean }
 
-export type MobilePlaylistCommand =
+export type MobilePlaylistCommand = (
   | { type: 'create'; libraryId: string; name: string; description: string }
   | { type: 'update'; playlistId: string; name: string; description: string }
-  | { type: 'delete'; playlistId: string }
+  | { type: 'delete'; playlistId: string; cloudAccount?: ListeningAccount }
   | { type: 'addTrack' | 'removeTrack'; playlistId: string; trackId: string }
   | { type: 'reorder'; playlistId: string; trackIds: string[] }
+  | { type: 'toggleFavorite'; trackId: string }
+) & { libraryId?: string }
 
 export type MobileTransferResult = { canceled: true } | { canceled: false; trackCount: number }
 

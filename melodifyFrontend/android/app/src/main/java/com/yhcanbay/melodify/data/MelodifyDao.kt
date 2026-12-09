@@ -88,4 +88,25 @@ abstract class MelodifyDao {
 
     @Query("UPDATE listening_events SET synced = 1 WHERE accountKey = :account AND id IN (:ids)")
     abstract fun markListeningSynced(account: String, ids: List<String>)
+
+    @Query("SELECT * FROM playlists WHERE libraryId = :libraryId ORDER BY updatedAt DESC, id")
+    abstract fun playlists(libraryId: String): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE libraryId = :libraryId AND id = :id LIMIT 1")
+    abstract fun playlist(libraryId: String, id: String): PlaylistEntity?
+
+    @Upsert
+    abstract fun savePlaylist(playlist: PlaylistEntity)
+
+    @Query("DELETE FROM playlists WHERE libraryId = :libraryId AND id = :id")
+    abstract fun deletePlaylist(libraryId: String, id: String)
+
+    @Upsert
+    abstract fun queuePlaylistRemoval(removal: PlaylistRemovalEntity)
+
+    @Query("SELECT playlistId FROM playlist_removals WHERE accountKey = :account ORDER BY playlistId")
+    abstract fun pendingPlaylistRemovals(account: String): List<String>
+
+    @Query("DELETE FROM playlist_removals WHERE accountKey = :account AND playlistId IN (:ids)")
+    abstract fun markPlaylistRemovalsSynced(account: String, ids: List<String>)
 }

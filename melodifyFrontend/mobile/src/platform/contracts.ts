@@ -1,4 +1,6 @@
 import type { PluginListenerHandle } from '@capacitor/core'
+import type { CloudPlaylist } from '../../../src/shared/cloudPlaylists'
+import type { ListeningAccount } from '../../../src/shared/melodify'
 import type {
   FolderSelection,
   MobileDownloadsSnapshot,
@@ -49,6 +51,10 @@ export interface DownloadsBridge {
 export interface PlaylistsBridge {
   getSnapshot(): Promise<MobilePlaylistsSnapshot>
   dispatch(command: MobilePlaylistCommand): Promise<void>
+  restoreCloud(options: { libraryId: string; playlists: CloudPlaylist[] }): Promise<{ restored: number }>
+  getPendingRemovals(account: ListeningAccount): Promise<{ ids: string[] }>
+  markRemovalsSynced(options: ListeningAccount & { ids: string[] }): Promise<void>
+  addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
 
 export interface SettingsBridge {

@@ -158,7 +158,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
                 ProbePlayback.pause()
                 val tracks = requireNotNull(selected)
                 val index = tracks.indexOfFirst { it.id == command.trackId }
-                shuffled = false
+                shuffled = command.enabled
                 error = null
                 if (queue == tracks) {
                     seekLogical(index, 0, true)
