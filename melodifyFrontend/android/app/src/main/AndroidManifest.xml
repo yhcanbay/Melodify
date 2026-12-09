@@ -24,6 +24,10 @@
 
         </activity>
 
+        <activity
+            android:name=".library.TrashTrackActivity"
+            android:exported="false" />
+
         <service
             android:name=".playback.PlaybackService"
             android:foregroundServiceType="mediaPlayback"

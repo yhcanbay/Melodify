@@ -7,6 +7,7 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import com.yhcanbay.melodify.data.LibraryEntity
 import com.yhcanbay.melodify.data.TrackEntity
+import com.yhcanbay.melodify.downloads.DownloadInput
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.UUID
@@ -73,16 +74,28 @@ class LibraryScanner(private val context: Context) {
         val documentIds = documents.mapTo(hashSetOf()) { it.id }
         val reused = hashSetOf<String>()
         return documents.map { document ->
-            val youtube = LibraryRules.youtubeId(document.name)
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, document.id)
+            val previousTrack = oldByDocument[document.id]
+            if (previousTrack != null && previousTrack.metadataVersion == TrackMetadata.VERSION &&
+                previousTrack.modifiedTimeMs == document.modified && previousTrack.sizeBytes == document.size && document.modified > 0) {
+                reused.add(previousTrack.id)
+                return@map previousTrack.copy(
+                    parentDocumentId = document.parentId, contentUri = uri.toString(),
+                    fileName = document.name, relativePath = document.path, missing = false,
+                )
+            }
+            val tags = TrackMetadata.read(context, uri, document.name)
+            val youtube = tags.webpageUrl?.substringAfter("v=") ?: LibraryRules.youtubeId(document.name)
             val moved = oldByYoutube[youtube]?.singleOrNull()?.takeIf { it.documentId !in documentIds && it.sizeBytes == document.size && it.id !in reused }
-            val old = oldByDocument[document.id] ?: moved
+            val old = previousTrack ?: moved
             val id = old?.id ?: UUID.randomUUID().toString()
             reused.add(id)
             TrackEntity(
                 id, library.id, document.id, document.parentId,
-                DocumentsContract.buildDocumentUriUsingTree(tree, document.id).toString(),
-                document.name, document.path, document.name.substringBeforeLast('.'),
-                old?.artist, old?.durationMs, youtube, document.modified, document.size, false,
+                uri.toString(), document.name, document.path, tags.title ?: document.name.substringBeforeLast('.'),
+                tags.artist, tags.durationMs, youtube, document.modified, document.size, false,
+                tags.album, tags.albumArtist, tags.genre, tags.composer, tags.year,
+                tags.webpageUrl ?: youtube?.let(DownloadInput::watchUrl), TrackMetadata.VERSION,
             )
         }
     }

@@ -1,85 +1,152 @@
-import { useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
-import type { MobileTrack } from '../../../../src/shared/mobile'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent } from 'react'
+import { MobileDialog } from '../../components/MobileDialog'
+import { MobileIcon } from '../../components/MobileIcon'
+import { TrackRow } from '../../components/TrackRow'
+import { useTrackViewport } from '../../components/useTrackViewport'
+import { playlistRowId } from '../playlists/playlistTracks'
+import type { PlaylistRow } from '../playlists/playlistTracks'
 
-type Drag = { from: number; target: number; pointerId: number; ids: string[] }
+type Drop = { from: number; boundary: number }
+type Drag = Drop & { pointerId: number; startY: number; y: number; moving: boolean; ids: string[] }
 
-export function QueueList({ tracks, currentTrackId, pending, onSelect, onReorder }: {
-  tracks: MobileTrack[]
-  currentTrackId: string | null
+function destination({ from, boundary }: Drop) {
+  return boundary > from ? boundary - 1 : boundary
+}
+
+export function QueueList({ tracks, currentTrackId, showTrackCount, pending, onSelect, onReorder }: {
+  tracks: PlaylistRow[]
+  currentTrackId?: string | null
+  showTrackCount?: boolean
   pending: boolean
   onSelect: (id: string) => void
   onReorder: (ids: string[]) => void
 }) {
-  const [drag, setDrag] = useState<Drag | null>(null)
-  const activeDrag = useRef<Drag | null>(null)
-  const [requestedPage, setPage] = useState(0)
-  const pageCount = Math.max(1, Math.ceil(tracks.length / 50))
-  const page = Math.min(requestedPage, pageCount - 1)
-  const startIndex = page * 50
-  const endIndex = Math.min(tracks.length, startIndex + 50)
+  const [moveTrackId, setMoveTrackId] = useState<string | null>(null)
+  const [drop, setDrop] = useState<Drop | null>(null)
+  const dragRef = useRef<Drag | null>(null)
+  const frame = useRef(0)
+  const currentIndex = currentTrackId ? tracks.findIndex((track) => track.id === currentTrackId) : -1
+  const { viewport, fontProbe, start, end, rowHeight, syncScroll, reveal } = useTrackViewport(tracks.length, 58, currentIndex)
+  const moveIndex = moveTrackId ? tracks.findIndex((track) => playlistRowId(track) === moveTrackId) : -1
+  const canSort = tracks.length > 1
 
-  function move(index: number, direction: number) {
-    const ids = tracks.map((track) => track.id)
-    const other = index + direction
-    ;[ids[index], ids[other]] = [ids[other], ids[index]]
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+  function move(from: number, to: number) {
+    if (pending || from === to) return
+    const ids = tracks.map(playlistRowId)
+    const [id] = ids.splice(from, 1)
+    ids.splice(to, 0, id)
     onReorder(ids)
   }
 
-  function start(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (pending || event.button !== 0) return
+  function focusTrack(index: number) {
+    const element = reveal(index)
+    requestAnimationFrame(() => element?.querySelector<HTMLButtonElement>(`[data-queue-index="${index}"] button:not(:disabled)`)?.focus({ preventScroll: true }))
+  }
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !tracks.length || drop) return
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-queue-index]')
+    const index = row ? Number(row.dataset.queueIndex) : -1
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? tracks.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1)
+    event.preventDefault()
+    focusTrack(Math.max(0, Math.min(tracks.length - 1, to)))
+  }
+
+  function startDrag(event: PointerEvent<HTMLButtonElement>, from: number) {
+    if (pending || !event.isPrimary || event.button !== 0) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    const next = { from: index, target: index, pointerId: event.pointerId, ids: tracks.map((track) => track.id) }
-    activeDrag.current = next
-    setDrag(next)
+    dragRef.current = { from, boundary: from, pointerId: event.pointerId, startY: event.clientY, y: event.clientY, moving: false, ids: tracks.map(playlistRowId) }
   }
 
-  function hover(event: PointerEvent<HTMLElement>) {
-    const active = activeDrag.current
-    if (!active || active.pointerId !== event.pointerId) return
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-queue-index]')
-    if (row) {
-      const rect = row.getBoundingClientRect()
-      const target = Number(row.dataset.queueIndex) + (event.clientY > rect.top + rect.height / 2 ? 1 : 0)
-      const next = { ...active, target }
-      activeDrag.current = next
-      setDrag(next)
-    }
-    const content = event.currentTarget.closest('.mobile-content')
-    const bounds = content?.getBoundingClientRect()
-    if (bounds) {
-      if (event.clientY < bounds.top + 64) content?.scrollBy(0, -24)
-      if (event.clientY > bounds.bottom - 64) content?.scrollBy(0, 24)
+  function updateBoundary(element: HTMLDivElement, drag: Drag) {
+    const boundary = Math.round((element.scrollTop + drag.y - element.getBoundingClientRect().top) / rowHeight)
+    const bounded = Math.max(0, Math.min(drag.ids.length, boundary))
+    if (bounded !== drag.boundary) {
+      drag.boundary = bounded
+      setDrop({ from: drag.from, boundary: bounded })
     }
   }
 
-  function finish(event: PointerEvent<HTMLElement>, canceled = false) {
-    const active = activeDrag.current
-    if (!active || active.pointerId !== event.pointerId) return
-    activeDrag.current = null
-    setDrag(null)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    if (canceled || active.ids.some((id, index) => tracks[index]?.id !== id) || active.ids.length !== tracks.length) return
-    const ids = [...active.ids]
-    const [id] = ids.splice(active.from, 1)
-    const target = active.target > active.from ? active.target - 1 : active.target
-    ids.splice(target, 0, id)
-    if (ids.some((value, index) => active.ids[index] !== value)) onReorder(ids)
+  function scrollWhileDragging() {
+    const element = viewport.current
+    const drag = dragRef.current
+    if (!element || !drag?.moving) return
+    const { top, bottom } = element.getBoundingClientRect()
+    const edge = Math.min(48, element.clientHeight / 3)
+    const previousScroll = element.scrollTop
+    if (drag.y < top + edge) element.scrollTop -= Math.min(22, (top + edge - drag.y) / 3)
+    else if (drag.y > bottom - edge) element.scrollTop += Math.min(22, (drag.y - bottom + edge) / 3)
+    if (element.scrollTop !== previousScroll) updateBoundary(element, drag)
+    frame.current = requestAnimationFrame(scrollWhileDragging)
   }
+
+  function continueDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    drag.y = event.clientY
+    if (!drag.moving) {
+      if (Math.abs(drag.y - drag.startY) < 6) return
+      drag.moving = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setDrop({ from: drag.from, boundary: drag.boundary })
+      frame.current = requestAnimationFrame(scrollWhileDragging)
+    }
+    updateBoundary(event.currentTarget, drag)
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>, canceled = false) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (!drag.moving) return
+    cancelAnimationFrame(frame.current)
+    setDrop(null)
+    if (canceled || drag.ids.length !== tracks.length || drag.ids.some((id, index) => playlistRowId(tracks[index]) !== id)) return
+    move(drag.from, destination(drag))
+  }
+
+  if (!tracks.length) return null
 
   return (
-    <>
-      <span className="mobile-sr-only" role="status">{drag ? `${tracks[drag.from]?.title}, hedef sıra ${Math.min(tracks.length, drag.target + 1)}` : ''}</span>
-      {pageCount > 1 && <nav className="mobile-button-row" aria-label="Sıra sayfaları"><button className="mobile-action-button" disabled={pending || !!drag || page === 0} onClick={() => setPage(page - 1)}>Önceki sayfa</button><span role="status">{page + 1} / {pageCount}</span><button className="mobile-action-button" disabled={pending || !!drag || page === pageCount - 1} onClick={() => setPage(page + 1)}>Sonraki sayfa</button>{currentTrackId && <button className="mobile-action-button" onClick={() => setPage(Math.floor(Math.max(0, tracks.findIndex((track) => track.id === currentTrackId)) / 50))}>Çalan parçaya git</button>}</nav>}
-      <ol className="mobile-queue-list" aria-label="Çalma sırası" onPointerMove={hover} onPointerUp={(event) => finish(event)} onPointerCancel={(event) => finish(event, true)}>
-        {tracks.slice(startIndex, endIndex).map((track, offset) => {
-          const index = startIndex + offset
-          return <li key={track.id} data-queue-index={index} aria-setsize={tracks.length} aria-posinset={index + 1} data-drop-target={drag?.target === index || (index === endIndex - 1 && drag?.target === endIndex) ? 'true' : undefined} aria-current={track.id === currentTrackId ? 'true' : undefined}>
-            <div className="mobile-queue-row"><button className="mobile-queue-track" disabled={pending} onClick={() => onSelect(track.id)}>{track.title}</button><button className="mobile-icon-button mobile-drag-handle" disabled={pending} aria-label={`${track.title} sıralamak için sürükle`} onPointerDown={(event) => start(event, index)} onLostPointerCapture={(event) => finish(event, true)}>☰</button></div>
-            <div><button className="mobile-action-button" aria-label={`${track.title} yukarı taşı`} disabled={pending || index === 0} onClick={() => move(index, -1)}>↑</button><button className="mobile-action-button" aria-label={`${track.title} aşağı taşı`} disabled={pending || index === tracks.length - 1} onClick={() => move(index, 1)}>↓</button></div>
-          </li>
-        })}
-      </ol>
-    </>
+    <div className="mobile-queue-view">
+      {showTrackCount && <p className="mobile-list-status">{tracks.length} parça</p>}
+      <span className="mobile-sr-only" role="status">{drop && `${tracks[drop.from]?.title}, hedef sıra ${destination(drop) + 1}`}</span>
+      <div ref={viewport} className="mobile-queue-viewport" tabIndex={0} role="region" aria-label="Sıradaki parçalar"
+        onScroll={syncScroll} onKeyDown={navigate} onPointerMove={continueDrag} onPointerUp={(event) => finishDrag(event)}
+        onPointerCancel={(event) => finishDrag(event, true)} onLostPointerCapture={(event) => { if (event.target === event.currentTarget) finishDrag(event, true) }}>
+        <span ref={fontProbe} className="mobile-font-probe" aria-hidden="true">M</span>
+        <ol className="mobile-track-list" aria-label="Çalma sırası">
+          {start > 0 && <li role="presentation" aria-hidden="true" style={{ height: start * rowHeight }} />}
+          {tracks.slice(start, end).map((track, offset) => {
+            const index = start + offset
+            return (
+              <TrackRow key={playlistRowId(track)} track={track} current={track.id === currentTrackId} disabled={pending || !!drop}
+                onPlay={() => onSelect(playlistRowId(track))} index={index} total={tracks.length} height={rowHeight} data-queue-index={index}
+                data-drop-edge={drop?.boundary === index ? 'before' : index === tracks.length - 1 && drop?.boundary === tracks.length ? 'after' : undefined}
+                data-dragging={drop?.from === index || undefined}
+                action={(
+                  <button type="button" className="mobile-icon-button mobile-drag-handle" disabled={pending || !canSort}
+                    aria-label={`${track.title} taşı`} aria-haspopup="dialog"
+                    onPointerDown={(event) => startDrag(event, index)} onClick={() => setMoveTrackId(playlistRowId(track))}>
+                    <MobileIcon name="drag" />
+                  </button>
+                )} />
+            )
+          })}
+          {end < tracks.length && <li role="presentation" aria-hidden="true" style={{ height: (tracks.length - end) * rowHeight }} />}
+        </ol>
+      </div>
+      {moveIndex >= 0 && (
+        <MobileDialog title={tracks[moveIndex].title} busy={pending} onCancel={() => setMoveTrackId(null)}>
+          <div className="mobile-button-row">
+            <button type="button" className="mobile-action-button" disabled={pending || moveIndex === 0} onClick={() => { move(moveIndex, moveIndex - 1); setMoveTrackId(null) }}>Yukarı taşı</button>
+            <button type="button" className="mobile-action-button" disabled={pending || moveIndex === tracks.length - 1} onClick={() => { move(moveIndex, moveIndex + 1); setMoveTrackId(null) }}>Aşağı taşı</button>
+          </div>
+        </MobileDialog>
+      )}
+    </div>
   )
 }

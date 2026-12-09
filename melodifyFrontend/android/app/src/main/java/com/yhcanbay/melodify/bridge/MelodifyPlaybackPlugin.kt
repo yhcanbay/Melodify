@@ -26,6 +26,9 @@ class MelodifyPlaybackPlugin : FoundationPlugin() {
     override fun snapshot() = PlaybackState.snapshot()
 
     @PluginMethod
+    fun getPosition(call: PluginCall) { call.resolve(PlaybackState.position()) }
+
+    @PluginMethod
     fun dispatch(call: PluginCall) {
         val command = try { PlaybackCommand.parse(call.data) }
         catch (failure: Exception) { call.reject(failure.message ?: "Komut geçersiz.", "INVALID_ARGUMENT"); return }

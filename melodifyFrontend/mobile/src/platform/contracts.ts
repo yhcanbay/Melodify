@@ -1,8 +1,10 @@
 import type { PluginListenerHandle } from '@capacitor/core'
+import type { CloudPlaylist } from '../../../src/shared/cloudPlaylists'
+import type { ListeningAccount } from '../../../src/shared/melodify'
 import type {
   FolderSelection,
   MobileDownloadsSnapshot,
-  MobileImportRequest,
+  MobileLibraryImportSelection,
   MobileLibrarySnapshot,
   MobilePlaybackCommand,
   MobilePlaybackSnapshot,
@@ -16,17 +18,20 @@ import type {
 } from '../../../src/shared/mobile'
 
 export type Unsubscribe = () => void
+export type PlaybackPosition = Pick<MobilePlaybackSnapshot, 'currentTrackId' | 'positionMs'>
 
 export interface LibraryBridge {
   getSnapshot(): Promise<MobileLibrarySnapshot>
   pickFolder(): Promise<FolderSelection>
   scan(): Promise<MobileLibrarySnapshot>
   getCover(options: { trackId: string }): Promise<{ uri: string | null }>
+  trashTrack(options: { trackId: string; libraryId: string }): Promise<{ canceled: true } | { canceled: false; removedVideoId: string | null }>
   addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
 
 export interface PlaybackBridge {
   getSnapshot(): Promise<MobilePlaybackSnapshot>
+  getPosition(): Promise<PlaybackPosition>
   dispatch(command: MobilePlaybackCommand): Promise<void>
   addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
@@ -34,7 +39,7 @@ export interface PlaybackBridge {
 export interface DownloadsBridge {
   getSnapshot(): Promise<MobileDownloadsSnapshot>
   search(options: MobileSearchRequest): Promise<MobileSearchResponse>
-  enqueue(options: { sourceUrl: string; targetFolderId: string }): Promise<{ jobId: string }>
+  enqueue(options: { sourceUrl: string; targetFolderId: string; libraryTarget?: boolean }): Promise<{ jobId: string }>
   cancel(options: { jobId: string }): Promise<void>
   cancelSearch(): Promise<void>
   playProbe(options: { jobId: string }): Promise<void>
@@ -46,6 +51,10 @@ export interface DownloadsBridge {
 export interface PlaylistsBridge {
   getSnapshot(): Promise<MobilePlaylistsSnapshot>
   dispatch(command: MobilePlaylistCommand): Promise<void>
+  restoreCloud(options: { libraryId: string; playlists: CloudPlaylist[] }): Promise<{ restored: number }>
+  getPendingRemovals(account: ListeningAccount): Promise<{ ids: string[] }>
+  markRemovalsSynced(options: ListeningAccount & { ids: string[] }): Promise<void>
+  addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
 
 export interface SettingsBridge {
@@ -56,7 +65,7 @@ export interface SettingsBridge {
   updateTools(): Promise<void>
   initializeTools(): Promise<void>
   exportLibrary(): Promise<MobileTransferResult>
-  importLibrary(options: MobileImportRequest): Promise<MobileTransferResult>
+  pickLibraryImport(): Promise<MobileLibraryImportSelection>
   setBackNavigation(options: { enabled: boolean }): Promise<void>
   addListener(event: 'foreground' | 'backRequested' | 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
@@ -69,5 +78,5 @@ export interface MobilePlatform {
   playlists: PlaylistsBridge
   settings: SettingsBridge
   readSnapshot(): Promise<MobileSnapshot>
-  subscribe(listener: () => void, onError: (error: unknown) => void): Unsubscribe
+  subscribe(listener: (scope?: 'playback') => void, onError: (error: unknown) => void): Unsubscribe
 }

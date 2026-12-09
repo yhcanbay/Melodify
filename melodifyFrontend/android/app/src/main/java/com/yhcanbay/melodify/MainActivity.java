@@ -3,6 +3,7 @@ package com.yhcanbay.melodify;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 import com.yhcanbay.melodify.bridge.MelodifyDownloadsPlugin;
+import com.yhcanbay.melodify.bridge.MelodifyHistoryPlugin;
 import com.yhcanbay.melodify.bridge.MelodifyLibraryPlugin;
 import com.yhcanbay.melodify.bridge.MelodifyPlaybackPlugin;
 import com.yhcanbay.melodify.bridge.MelodifyPlaylistsPlugin;
@@ -14,6 +15,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MelodifyLibraryPlugin.class);
         registerPlugin(MelodifyPlaybackPlugin.class);
         registerPlugin(MelodifyDownloadsPlugin.class);
+        registerPlugin(MelodifyHistoryPlugin.class);
         registerPlugin(MelodifyPlaylistsPlugin.class);
         registerPlugin(MelodifySettingsPlugin.class);
         super.onCreate(savedInstanceState);

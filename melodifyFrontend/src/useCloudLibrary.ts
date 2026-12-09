@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { MusicTrack } from './shared/melodify'
 import { projectUrl, supabase } from './supabaseClient'
 
 const BATCH_SIZE = 200
@@ -56,7 +55,7 @@ type CloudState = {
   error?: string
 }
 
-export function useCloudLibrary(userId: string | undefined, libraryTracks: MusicTrack[]) {
+export function useCloudLibrary(userId: string | undefined, libraryTracks: readonly { youtubeId?: string | null; title: string }[]) {
   const local = useMemo(() => {
     const tracks = new Map<string, CloudTrack>()
     for (const { youtubeId, title } of libraryTracks) {

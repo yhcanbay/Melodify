@@ -2,6 +2,9 @@ package com.yhcanbay.melodify.bridge
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.PluginCall
@@ -11,6 +14,9 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.yhcanbay.melodify.library.LibraryState
 import com.yhcanbay.melodify.library.LibraryRepository
 import com.yhcanbay.melodify.library.CoverCache
+import com.yhcanbay.melodify.library.TrashTrackActivity
+import com.yhcanbay.melodify.playback.PlaybackCommand
+import com.yhcanbay.melodify.playback.PlaybackState
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
@@ -73,6 +79,52 @@ class MelodifyLibraryPlugin : FoundationPlugin() {
                     put("uri", if (data == null) JSONObject.NULL else "content://${context.packageName}.covers/track/$id")
                 })
             } catch (failure: Exception) { call.reject(failure.message ?: "Kapak okunamadı.", "COVER_FAILED") }
+        }
+    }
+
+    @PluginMethod
+    fun trashTrack(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < 30) {
+            call.reject("Sistem çöp kutusu Android 11 ve üzerini gerektirir.", "TRASH_UNAVAILABLE")
+            return
+        }
+        covers.execute {
+            try {
+                val id = call.data.opt("trackId") as? String ?: error("Parça kimliği gerekli.")
+                val libraryId = call.data.opt("libraryId") as? String ?: error("Kitaplık kimliği gerekli.")
+                val track = LibraryRepository.track(id)?.takeIf { !it.missing && it.libraryId == libraryId }
+                    ?: error("Parça seçili kitaplıkta bulunamadı.")
+                require(LibraryRepository.selectedLibrary()?.id == libraryId) { "Kitaplık değişti." }
+                val mediaUri = MediaStore.getMediaUri(context, Uri.parse(track.contentUri))
+                    ?: error("Bu depolama sağlayıcısı sistem çöp kutusunu desteklemiyor.")
+                val intent = Intent(context, TrashTrackActivity::class.java).setData(mediaUri)
+                activity.runOnUiThread {
+                    try { startActivityForResult(call, intent, "trashFinished") }
+                    catch (failure: Exception) { call.reject(failure.message ?: "Sistem çöp kutusu açılamadı.", "TRASH_FAILED") }
+                }
+            } catch (failure: Exception) {
+                call.reject(failure.message ?: "Parça çöp kutusuna taşınamadı.", "TRASH_FAILED")
+            }
+        }
+    }
+
+    @ActivityCallback
+    private fun trashFinished(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        if (result.resultCode == Activity.RESULT_FIRST_USER) {
+            call.reject("Android bu dosyayı çöp kutusuna taşıyamadı.", "TRASH_FAILED")
+            return
+        }
+        if (result.resultCode != Activity.RESULT_OK) {
+            call.resolve(JSObject().put("canceled", true))
+            return
+        }
+        val id = call.data.getString("trackId") ?: return
+        val libraryId = call.data.getString("libraryId") ?: return
+        PlaybackState.engine?.dispatch(PlaybackCommand("removeTrack", trackId = id))
+        LibraryRepository.trackTrashed(id, libraryId).whenComplete { removedVideoId, failure ->
+            if (failure == null) call.resolve(JSObject().put("canceled", false).put("removedVideoId", removedVideoId ?: JSONObject.NULL))
+            else call.reject("Parça çöp kutusuna taşındı. Kitaplığı yeniden tara.", "LIBRARY_REFRESH_FAILED")
         }
     }
 

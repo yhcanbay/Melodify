@@ -1,5 +1,5 @@
 import type { Appearance } from './appearance'
-import type { ExportedLibrary, SearchResult } from './melodify'
+import type { ListeningAccount, SearchResult } from './melodify'
 
 export const MOBILE_PROTOCOL_VERSION = 1
 
@@ -24,6 +24,12 @@ export type MobileTrack = {
   relativePath: string
   title: string
   artist: string | null
+  album?: string | null
+  albumArtist?: string | null
+  genre?: string | null
+  composer?: string | null
+  year?: number | null
+  webpageUrl?: string | null
   durationMs: number | null
   youtubeId: string | null
   access: 'available' | 'missing'
@@ -103,8 +109,19 @@ export type MobilePlaylist = {
   name: string
   description: string
   trackIds: string[]
+  entries?: MobilePlaylistEntry[]
   createdAt: string
   updatedAt: string
+}
+
+export type MobilePlaylistEntry = {
+  id: string
+  trackId: string | null
+  title: string
+  fileName: string
+  extension: string
+  addedAt: string | null
+  youtubeId: string | null
 }
 
 export type MobilePlaylistsSnapshot = {
@@ -144,8 +161,8 @@ export type MobileSnapshot = {
 export type FolderSelection = { canceled: true } | { canceled: false; folder: MobileFolder }
 
 export type MobilePlaybackCommand =
-  | { type: 'loadQueue'; tracks: MobileTrack[]; startTrackId: string }
-  | { type: 'play' | 'pause' | 'previous' | 'next' }
+  | { type: 'loadQueue'; tracks: MobileTrack[]; startTrackId: string; shuffled?: boolean }
+  | { type: 'play' | 'pause' | 'previous' | 'previousTrack' | 'next' }
   | { type: 'seek'; positionMs: number }
   | { type: 'selectTrack'; trackId: string }
   | { type: 'setVolume'; volume: number }
@@ -153,17 +170,19 @@ export type MobilePlaybackCommand =
   | { type: 'setRepeat'; mode: MobileRepeatMode }
   | { type: 'setShuffle'; enabled: boolean }
 
-export type MobilePlaylistCommand =
+export type MobilePlaylistCommand = (
   | { type: 'create'; libraryId: string; name: string; description: string }
   | { type: 'update'; playlistId: string; name: string; description: string }
-  | { type: 'delete'; playlistId: string }
+  | { type: 'delete'; playlistId: string; cloudAccount?: ListeningAccount }
   | { type: 'addTrack' | 'removeTrack'; playlistId: string; trackId: string }
   | { type: 'reorder'; playlistId: string; trackIds: string[] }
+  | { type: 'toggleFavorite'; trackId: string }
+) & { libraryId?: string }
 
 export type MobileTransferResult = { canceled: true } | { canceled: false; trackCount: number }
 
 // Desktop transfer schema remains unchanged; mobile identity never becomes a Windows path.
-export type MobileImportRequest = { library: ExportedLibrary; searchMissingByTitle: boolean }
+export type MobileLibraryImportSelection = { canceled: true } | { canceled: false; library: unknown }
 
 export type MobileSearchRequest = { query: string; limit?: number }
 export type MobileSearchResponse = { results: SearchResult[] }

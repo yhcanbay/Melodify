@@ -1,5 +1,6 @@
 import { MOBILE_PROTOCOL_VERSION } from '../../../src/shared/mobile.ts'
-import type { MobileSnapshot } from '../../../src/shared/mobile.ts'
+import type { MobilePlaybackSnapshot, MobileSnapshot } from '../../../src/shared/mobile.ts'
+import type { PlaybackPosition } from './contracts.ts'
 import { MobilePlatformError } from './errors.ts'
 
 type RecordValue = Record<string, unknown>
@@ -43,6 +44,10 @@ function tracks(value: unknown) {
     check(typeof track.contentUri === 'string' && track.contentUri.startsWith('content://'))
     check(track.id !== '' && track.libraryId !== '')
     nullableText(track.artist)
+    for (const field of ['album', 'albumArtist', 'genre', 'composer', 'webpageUrl']) {
+      if (track[field] !== undefined) nullableText(track[field])
+    }
+    if (track.year !== undefined && track.year !== null) number(track.year)
     nullableText(track.youtubeId)
     if (track.durationMs !== null) number(track.durationMs)
     choice(track.access, ['available', 'missing'])
@@ -51,9 +56,31 @@ function tracks(value: unknown) {
   }
 }
 
+export function assertPlaybackPosition(value: unknown): asserts value is PlaybackPosition {
+  record(value)
+  nullableText(value.currentTrackId)
+  number(value.positionMs)
+}
+
+export function assertPlaybackSnapshot(value: unknown): asserts value is MobilePlaybackSnapshot {
+  record(value)
+  availability(value.availability)
+  tracks(value.queue)
+  boolean(value.isPlaying)
+  boolean(value.shuffle)
+  number(value.volume)
+  check((value.volume as number) <= 1)
+  nullableText(value.error)
+  boolean(value.restoring)
+  check(value.repeatPass === 0 || value.repeatPass === 1)
+  number(value.durationMs)
+  choice(value.repeat, ['off', 'once', 'one'])
+  assertPlaybackPosition(value)
+}
+
 export function assertMobileSnapshot(value: unknown): asserts value is MobileSnapshot {
   record(value)
-  for (const feature of ['library', 'playback', 'downloads', 'playlists', 'settings']) {
+  for (const feature of ['library', 'downloads', 'playlists', 'settings']) {
     record(value[feature])
     availability(value[feature].availability)
   }
@@ -65,18 +92,7 @@ export function assertMobileSnapshot(value: unknown): asserts value is MobileSna
   tracks(library.tracks)
   boolean(library.scanning)
   nullableText(library.error)
-  tracks(playback.queue)
-  nullableText(playback.currentTrackId)
-  boolean(playback.isPlaying)
-  boolean(playback.shuffle)
-  number(playback.volume)
-  check((playback.volume as number) <= 1)
-  nullableText(playback.error)
-  boolean(playback.restoring)
-  check(playback.repeatPass === 0 || playback.repeatPass === 1)
-  number(playback.positionMs)
-  number(playback.durationMs)
-  choice(playback.repeat, ['off', 'once', 'one'])
+  assertPlaybackSnapshot(playback)
   array(downloads.jobs)
   boolean(downloads.engineReady)
   nullableText(downloads.persistenceError)
@@ -124,6 +140,19 @@ export function assertMobileSnapshot(value: unknown): asserts value is MobileSna
     for (const field of ['id', 'libraryId', 'name', 'description', 'createdAt', 'updatedAt']) text(playlist[field])
     array(playlist.trackIds)
     playlist.trackIds.forEach(text)
+    if (playlist.entries !== undefined) {
+      array(playlist.entries)
+      check(playlist.entries.length === playlist.trackIds.length)
+      for (const [index, entry] of playlist.entries.entries()) {
+        record(entry)
+        for (const field of ['id', 'title', 'fileName', 'extension']) text(entry[field])
+        check(entry.id === playlist.trackIds[index])
+        nullableText(entry.trackId)
+        nullableText(entry.addedAt)
+        nullableText(entry.youtubeId)
+        check(entry.youtubeId === null || (typeof entry.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(entry.youtubeId)))
+      }
+    }
   }
   choice(settings.platform, ['android', 'web'])
   text(settings.appVersion)

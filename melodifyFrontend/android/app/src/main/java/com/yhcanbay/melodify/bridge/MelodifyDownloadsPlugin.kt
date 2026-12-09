@@ -46,7 +46,10 @@ class MelodifyDownloadsPlugin : FoundationPlugin() {
         try {
             val source = call.data.opt("sourceUrl") as? String ?: throw IllegalArgumentException("Kaynak bağlantısı gerekli.")
             val target = call.data.opt("targetFolderId") as? String ?: throw IllegalArgumentException("Hedef klasör gerekli.")
-            val id = DownloadEngine.enqueue(source, target)
+            val libraryTarget = if (call.data.has("libraryTarget")) {
+                call.data.opt("libraryTarget") as? Boolean ?: error("Hedef türü geçersiz.")
+            } else false
+            val id = DownloadEngine.enqueue(source, target, libraryTarget = libraryTarget)
             call.resolve(JSObject().apply { put("jobId", id) })
         } catch (failure: Exception) { call.reject(failure.message ?: "İndirme başlatılamadı.", "DOWNLOAD_REJECTED") }
     }

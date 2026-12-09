@@ -5,6 +5,7 @@ import { createPreviewSnapshot } from '../mobile/src/platform/initialSnapshot.ts
 import { createSnapshotStore } from '../mobile/src/platform/snapshotStore.ts'
 import { manageSubscriptions } from '../mobile/src/platform/subscriptions.ts'
 import { assertMobileSnapshot } from '../mobile/src/platform/validateSnapshot.ts'
+import { playlistBackup, playlistRowId, playlistRows, playablePlaylist } from '../mobile/src/features/playlists/playlistTracks.ts'
 
 function deferred() {
   let resolve
@@ -12,6 +13,27 @@ function deferred() {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej })
   return { promise, resolve, reject }
 }
+
+test('Buluttan gelen eksik liste girdileri sırada kalır ve yedekte cihaz yolu yer almaz', () => {
+  const snapshot = createPreviewSnapshot()
+  const first = { id: 't1', libraryId: 'library', contentUri: 'content://private/music', title: 'Parça', fileName: 'Parça.mp3',
+    relativePath: 'Müzik/Parça.mp3', artist: null, durationMs: null, youtubeId: 'BBBBBBBBBBB', access: 'available', modifiedTimeMs: 0, sizeBytes: 100 }
+  const playlist = { id: 'pl', libraryId: 'library', name: 'Liste', description: '',
+    createdAt: '2026-12-02T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z', trackIds: ['missing', 'local'],
+    entries: [
+      { id: 'missing', trackId: null, title: 'Başka parça', fileName: 'Başka parça.mp3', extension: 'mp3', addedAt: null, youtubeId: 'AAAAAAAAAAA' },
+      { id: 'local', trackId: 't1', title: 'Parça', fileName: 'C:\\Music\\Parça.mp3', extension: 'mp3', addedAt: null, youtubeId: 'BBBBBBBBBBB' },
+    ] }
+  snapshot.playlists.playlists = [playlist]
+  assertMobileSnapshot(snapshot)
+  const rows = playlistRows(playlist, new Map([['t1', first]]))
+  assert.deepEqual(rows.map(playlistRowId), ['missing', 'local'])
+  assert.deepEqual(playablePlaylist(rows).map(({ id }) => id), ['t1'])
+  const backup = playlistBackup(playlist)
+  assert.deepEqual(backup.tracks.map(({ fileName }) => fileName), ['Başka parça.mp3', 'Parça.mp3'])
+  assert.ok(!JSON.stringify(backup).includes('content://'))
+  assert.ok(backup.tracks.every((track) => !('filePath' in track)))
+})
 
 test('Ayarlar ve oynatıcıdan geri dönüş, seçili ana sekmeyi korur', () => {
   const downloads = reduceNavigation(initialNavigation, { type: 'selectTab', tab: 'downloads' })
@@ -116,6 +138,46 @@ test('Öne dönüşte alınan yeni native durumu eski istek sonucuyla değişmez
   older.resolve(createPreviewSnapshot())
   await firstRefresh
   assert.equal(store.getSnapshot().snapshot.playback.positionMs, 42000)
+  store.dispose()
+})
+
+test('Oynatıcı olayı kitaplığı okumaz ve geç dönen eski oynatıcı durumunu reddeder', async () => {
+  const older = deferred()
+  const newer = deferred()
+  const initial = createPreviewSnapshot()
+  let fullReads = 0
+  let playbackReads = 0
+  const store = createSnapshotStore(async () => { fullReads++; return initial }, String,
+    () => (++playbackReads === 1 ? older.promise : newer.promise))
+
+  await store.refresh()
+  const first = store.refreshPlayback()
+  const second = store.refreshPlayback()
+  newer.resolve({ ...initial.playback, positionMs: 2500 })
+  await second
+  older.resolve({ ...initial.playback, positionMs: 500 })
+  await first
+  assert.equal(fullReads, 1)
+  assert.equal(store.getSnapshot().snapshot.library, initial.library)
+  assert.equal(store.getSnapshot().snapshot.playback.positionMs, 2500)
+  store.dispose()
+})
+
+test('Öne dönüş sürerken alınan oynatıcı olayı tam durumla birlikte kaybolmaz', async () => {
+  const full = deferred()
+  const playback = deferred()
+  const initial = createPreviewSnapshot()
+  let playbackReads = 0
+  const store = createSnapshotStore(() => full.promise, String, () => { playbackReads++; return playback.promise })
+  const refresh = store.refresh()
+  await store.refreshPlayback()
+  assert.equal(playbackReads, 0)
+  full.resolve(initial)
+  await refresh
+  assert.equal(playbackReads, 1)
+  playback.resolve({ ...initial.playback, positionMs: 1000 })
+  await playback.promise
+  assert.equal(store.getSnapshot().snapshot.playback.positionMs, 1000)
   store.dispose()
 })
 

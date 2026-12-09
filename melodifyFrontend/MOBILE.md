@@ -1,6 +1,6 @@
 # Melodify Android geliştirme hazırlığı
 
-React + TypeScript + Capacitor tabanlı Android uygulamasında mimari temel ve adım 1–4 tamamlanmıştır. Kitaplık taraması/Room kalıcılığı, ilk indirme akışı, Media3 oynatıcı ve telefon arayüzü doğrulanmıştır. Kalıcı indirme servisi adım 5, native listeler/JSON aktarımı adım 6, çerezler/araç güncelleme adım 7 kapsamındadır. Arayüz, henüz uygulanmayan native işlemleri kullanılabilir göstermez. Uygulama sırası ve gerçek doğrulamalar [kalıcı mobil geliştirme planında](MOBILE_PLAN.md) tutulur.
+React + TypeScript + Capacitor tabanlı Android uygulamasında kitaplık, indirme, Media3 oynatıcı, JSON aktarımı, Room çalma listeleri ve Supabase eşitlemesi bulunur. Kalıcı indirme servisi adım 5, çerezler ve araç güncellemesi adım 7 kapsamında. Uygulama sırası ve cihaz doğrulamaları [kalıcı mobil geliştirme planında](MOBILE_PLAN.md) tutulur.
 
 Telefonda işlem sınırları [proje yönergelerinde](../AGENTS.md) kayıtlıdır. Yalnızca Melodify'ı yükleme, çalıştırma ve hata ayıklama yetkisi vardır. Dosya silme, uygulamayı kaldırma/verilerini temizleme, başka uygulamalara müdahale veya sistem ayarı değişikliği için önceden kullanıcı onayı alınır.
 
@@ -44,7 +44,7 @@ android/app/build/outputs/apk/debug/app-debug.apk
 | `npm run preview:mobile` | Oluşturulan mobil web paketinin önizlemesini sunar. |
 | `npm run android:doctor` | JDK 21, Android SDK Platform, adb ve Build-Tools kurulumunu denetler. |
 | `npm run prepare:android-tools` | Sabit AAR paketlerini hash kontrollü yerel Maven deposuna, yt-dlp/EJS ve NDK çalışma zamanını `.cache/android-tools/generated/` altına hazırlar. Telefona erişmez. `android:build` ve Gradle `preBuild` de bu hazırlığı çalıştırır. |
-| `npm run android:check-bridge -- <cihaz-seri-no>` | Açık Melodify Dev uygulamasının kendi WebView soketinden beş native köprüyü, sekmeleri ve hata sözleşmelerini kontrol eder. Yalnızca belirtilen cihaz/hedef uygulamaya bağlanır; sistem ayarı değiştirmez ve telefonda dosya silmez. |
+| `npm run android:check-bridge -- <cihaz-seri-no>` | Açık Melodify Dev uygulamasının kendi WebView soketinden altı native köprüyü, sekmeleri ve hata sözleşmelerini kontrol eder. Yalnızca belirtilen cihazdaki Melodify uygulamasına bağlanır. |
 | `npm run android:sync` | Mobil web paketini oluşturur ve Android projesine kopyalar; native eklenti bağlantılarını yeniler. |
 | `npm run android:open` | Mevcut Android projesini Android Studio'da açar. İlk açılıştan önce `android:sync` çalıştırın. |
 | `npm run android:build` | Senkronizasyon ardından Gradle wrapper ile debug APK oluşturur. |
@@ -53,6 +53,14 @@ android/app/build/outputs/apk/debug/app-debug.apk
 Android Studio'da `android/` klasörünü açın. IDE içindeki Gradle JDK ayarını da JDK 21 yapın; IDE, terminal betiğinin Java seçimini kendiliğinden kullanmaz. Henüz release anahtarı, mağaza imzalama yapılandırması veya yayın süreci oluşturulmadı.
 
 Temiz bir checkout'ta Android Studio/Gradle'ı doğrudan kullanmadan önce `npm run prepare:android-tools` çalıştırın. Büyük `library` ve `ffmpeg` AAR dosyaları, `android-tools.json` SHA-256 değerleriyle doğrulanarak `.cache/android-tools/repository/` içindeki yerel Maven deposuna hazırlanır. Gradle bu iki modülü yalnızca bu depodan çözer; diğer bağımlılıklar mevcut Google/Maven Central depolarını kullanır. İlk indirme internet gerektirir; doğrulanmış önbellek sonraki derlemelerde kullanılır.
+
+## Masaüstü ile eşitleme
+
+Mobil paket de proje kökündeki `.env` dosyasından `VITE_SUPABASE_URL` ve `VITE_SUPABASE_PUBLISHABLE_KEY` değerlerini okur. Masaüstüyle aynı projede [dinleme geçmişi](supabase/migrations/20261202000000_listening_events.sql), [kitaplık](supabase/migrations/20261202000001_library_tracks.sql) ve [çalma listesi](supabase/migrations/20261202000002_cloud_playlists.sql) şemalarını kullanın. Ayarlar’daki **Hesap ve dinleme geçmişi** bölümünde aynı hesapla oturum açın.
+
+- **Ayarlar → Bulut kitaplığı** bölümünden YouTube parçalarını eşitleyebilir ve eksikleri seçili kitaplık klasörüne indirebilirsiniz. Bu işlem için Android kitaplık klasöründe yazma izni gerekir.
+- **Listeler → Bulut çalma listeleri** bölümündeki geri yükleme, aynı kimlikteki daha yeni listeyi korur. Android yerel listeleri Room’da saklar. Bulut yedeği parça sırasını ve kaynak kimliğini taşır.
+- **Ayarlar → Kitaplığını taşı** bölümü Windows ile ortak JSON 1.0 şemasını kullanır. Android’de yerel medya çöp kutusu, Android 11 ve desteklenen depolama sağlayıcısıyla kullanılabilir.
 
 ## Yerel araçların bulunması
 
@@ -136,9 +144,11 @@ Room `2.8.5`, Kotlin ile uyumlu KSP `2.2.10-2.0.2` kullanır. Şema `android/app
 
 Kapaklar önce gömülü görselden, ardından aynı adlı veya klasörün `cover`/`folder` görselinden okunur. En fazla 384 px JPEG üretilir; önbellek 8 MB bellekle sınırlıdır. Disk önbelleği veya kullanıcı dosyası temizliği yapılmaz. Salt okunur, dışa kapalı ContentProvider üzerinden WebView'a aktarılır. Kitaplık listesi görünür satırlar ve küçük bir tamponla sanallaştırılır; Home/End ve ok tuşları odağı taşır. Ortak kapak istekleri 128 girişle sınırlıdır. Adım 4'te arayüz ve mevcut native işlevlerin telefon UX kontrolü tamamlanmıştır; native listelerin gerçek cihaz kabulü adım 6'da kalır.
 
-`check:mobile-ui` ayrıca Android paketine girmeyen ayrı bir test girişi derler. 10.000 parçayla sınırlı DOM/kapak isteği, arama, klavye odağı, mini/tam oynatıcı, kuyruk sürüklemesi, liste diyalogları/hata kurtarması ve büyük yazı dahil 43 kontrol çalışır. `tsconfig.mobile-tests.json` fixture'ın tiplerini ayrıca denetler. Liste işlemleri bu testte bellekte uygulanır; telefona test verisi yazılmaz.
+`check:mobile-ui` ayrıca Android paketine girmeyen ayrı bir test girişi derler. 10.000 parçayla sınırlı DOM/kapak isteği, arama, mini/tam oynatıcı, dokunarak parça geçişi, ses paneli, kuyruk sürüklemesi, liste diyalogları ve büyük yazı dahil 53 kontrol çalışır. `tsconfig.mobile-tests.json` test verisinin tiplerini de denetler. Liste işlemleri bu testte bellekte uygulanır.
 
-Adım 4'te liste kartı/ayrıntı ve düzenleme arayüzleri tipli köprüye bağlanmıştır; native liste özelliği adım 6'ya kadar kapalı kalır. Geri gezinme, liste ayrıntısını ve açık diyalogları korur. Sürgüler hareket bitiminde komut gönderir; kuyruğun 50 parçalık sayfaları tüm sıra kimliklerini korur. Ayarlar'daki klasör düğmeleri kitaplık/indirme hedefini ayrı tutar.
+Liste kartı, ayrıntı ve düzenleme işlemleri Android’de Room’a bağlıdır. Geri gezinme, liste ayrıntısını ve açık diyalogları korur. Sürgüler hareket bitiminde komut gönderir. Sıra, sanallaştırılmış tek liste olarak görünür ve açıldığında çalan parçaya kaydırılır. Ayarlar’daki klasör düğmeleri kitaplık ve indirme hedefini ayrı tutar.
+
+Mini oynatıcıya dokunarak tam oynatıcıyı açın. Kapağın veya parça adının üzerinde sola kaydırmak sonraki, sağa kaydırmak önceki parçaya geçer. Hoparlör simgesi uygulama sesi panelini açar. Sıra simgesi seçili parçayı çalma sırasında gösterir.
 
 Gerçek cihazda `--phone-ui-test`; kapak, mini/tam oynatıcı, sürgünün native konumla eşleşmesi, ilk ekrandaki temel düğmeler, erişilebilirlik ağacı, büyük yazı ve kendi Activity geri dispatcher'ını doğrular. `--keyboard-test` yalnız Melodify arama alanına dokunup gerçek Android klavyesinde alanın görünürlüğünü kontrol eder. Raporlar `.cache/device-checks/android-phone-ui.json` ve `android-keyboard.json`; tam oynatıcı görüntüsü `mobile-player.png` olur. Sistem erişilebilirlik/yazı ayarları değiştirilmez.
 

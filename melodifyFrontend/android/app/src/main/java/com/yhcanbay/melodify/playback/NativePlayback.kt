@@ -15,11 +15,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.yhcanbay.melodify.data.MobileContract
+import com.yhcanbay.melodify.data.MelodifyDao
 import com.yhcanbay.melodify.data.MelodifyDatabase
 import com.yhcanbay.melodify.data.PlaybackRecoveryEntity
 import com.yhcanbay.melodify.data.TrackEntity
 import com.yhcanbay.melodify.BuildConfig
 import com.yhcanbay.melodify.downloads.ProbePlayback
+import com.yhcanbay.melodify.downloads.DownloadInput
+import com.yhcanbay.melodify.history.ListeningHistory
 import com.yhcanbay.melodify.library.LibraryScanner
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -31,9 +35,13 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var queue = emptyList<TrackEntity>()
+    private var publishedQueue: List<TrackEntity>? = null
+    private var queueJson = JSArray()
     private var repeat = "off"
     private var shuffled = false
     private var restoring = true
+    private var applyingCommand = false
+    private var recordedTrackId: String? = null
     private var error: String? = null
     private var lastPersist = 0L
     private var backgroundProbe: String? = null
@@ -44,6 +52,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            recordedTrackId = null
             if (backgroundProbe != null) { probeTransitions++; logProbe("transition") }
         }
         override fun onEvents(player: Player, events: Player.Events) { publish(persist = !restoring) }
@@ -59,7 +68,11 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
     private val tick = object : Runnable {
         override fun run() {
             if (closed) return
-            publish(persist = player.isPlaying && android.os.SystemClock.elapsedRealtime() - lastPersist >= 2000)
+            if (player.isPlaying) {
+                val position = player.currentPosition.coerceAtLeast(0)
+                PlaybackState.updatePosition(position)
+                if (android.os.SystemClock.elapsedRealtime() - lastPersist >= 2000) saveRecovery(position)
+            }
             if (backgroundProbe != null && android.os.SystemClock.elapsedRealtime() - lastProbeLog >= 2000) logProbe("tick")
             handler.postDelayed(this, 500)
         }
@@ -74,7 +87,9 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
                 val record = dao.playbackRecovery("current")
                 val saved = record?.let { JSONObject(it.payload) }?.takeIf { it.optString("kind") == "media3" }
                 val tracks = saved?.optJSONArray("trackIds")?.let { ids ->
-                    (0 until ids.length()).mapNotNull { dao.track(ids.getString(it)) }
+                    val order = (0 until ids.length()).map { ids.getString(it) }.distinct()
+                    val byId = tracksById(dao, order)
+                    order.mapNotNull(byId::get)
                 } ?: emptyList()
                 handler.post {
                     if (closed) return@post
@@ -100,13 +115,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         worker.execute {
             try {
                 val dao = MelodifyDatabase.get(context).melodify()
-                val selected = if (command.type == "loadQueue") command.ids.map { id ->
-                    val track = dao.track(id) ?: kotlin.error("Parça kitaplıkta bulunamadı.")
-                    require(!track.missing) { "Kuyrukta bulunamayan dosya var. Kitaplığı yeniden tara." }
-                    val library = dao.library(track.libraryId) ?: kotlin.error("Kitaplık kaydı bulunamadı.")
-                    require(LibraryScanner(context).access(library) == "granted") { "Kitaplığa erişilemiyor. Klasörü yeniden seç." }
-                    track
-                } else null
+                val selected = if (command.type == "loadQueue") loadQueue(dao, command.ids) else null
                 val orderedLibrary = if (command.type == "setShuffle" && !command.enabled) {
                     dao.selectedLibrary()?.let { library ->
                         if (LibraryScanner(context).access(library) == "granted") dao.tracks(library.id).filter { !it.missing } else null
@@ -115,7 +124,10 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
                 handler.post {
                     try {
                         check(!closed) { "Oynatıcı kapandı." }
-                        apply(command, selected, orderedLibrary)
+                        applyingCommand = true
+                        try { apply(command, selected, orderedLibrary) }
+                        finally { applyingCommand = false }
+                        publish()
                         result.complete(Unit)
                     } catch (failure: Exception) { result.completeExceptionally(failure) }
                 }
@@ -124,14 +136,36 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         return result
     }
 
+    // The system SQLite on older Android versions allows 999 bound parameters.
+    private fun tracksById(dao: MelodifyDao, ids: List<String>) =
+        ids.chunked(900).flatMap(dao::tracksByIds).associateBy { it.id }
+
+    private fun loadQueue(dao: MelodifyDao, ids: List<String>): List<TrackEntity> {
+        val byId = tracksById(dao, ids)
+        val tracks = ids.map { id -> byId[id] ?: kotlin.error("Parça kitaplıkta bulunamadı.") }
+        require(tracks.none { it.missing }) { "Kuyrukta bulunamayan dosya var. Kitaplığı yeniden tara." }
+        val scanner = LibraryScanner(context)
+        for (libraryId in tracks.map { it.libraryId }.distinct()) {
+            val library = dao.library(libraryId) ?: kotlin.error("Kitaplık kaydı bulunamadı.")
+            require(scanner.access(library) == "granted") { "Kitaplığa erişilemiyor. Klasörü yeniden seç." }
+        }
+        return tracks
+    }
+
     private fun apply(command: PlaybackCommand, selected: List<TrackEntity>?, orderedLibrary: List<TrackEntity>?) {
         when (command.type) {
             "loadQueue" -> {
                 ProbePlayback.pause()
-                queue = requireNotNull(selected)
-                shuffled = false
+                val tracks = requireNotNull(selected)
+                val index = tracks.indexOfFirst { it.id == command.trackId }
+                shuffled = command.enabled
                 error = null
-                rebuild(queue.indexOfFirst { it.id == command.trackId }, 0, true)
+                if (queue == tracks) {
+                    seekLogical(index, 0, true)
+                } else {
+                    queue = tracks
+                    rebuild(index, 0, true)
+                }
             }
             "play" -> {
                 check(queue.isNotEmpty()) { "Önce bir parça seç." }
@@ -144,11 +178,22 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
             "pause" -> player.pause()
             "next" -> next()
             "previous" -> previous()
+            "previousTrack" -> previous(positionMs = 0)
             "seek" -> player.seekTo(command.positionMs.coerceAtMost(duration().takeIf { it > 0 } ?: command.positionMs))
             "selectTrack" -> {
                 val index = queue.indexOfFirst { it.id == command.trackId }
                 require(index >= 0) { "Parça kuyrukta bulunamadı." }
                 seekLogical(index, 0, true)
+            }
+            "removeTrack" -> {
+                val index = queue.indexOfFirst { it.id == command.trackId }
+                if (index >= 0) {
+                    if (currentTrack()?.id == command.trackId) player.pause()
+                    val from = QueueRules.physicalIndex(index, repeat)
+                    val to = QueueRules.physicalIndex(index + 1, repeat)
+                    player.removeMediaItems(from, to)
+                    queue = queue.filterNot { it.id == command.trackId }
+                }
             }
             "setRepeat" -> {
                 val index = currentIndex()
@@ -158,12 +203,15 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
             }
             "setVolume" -> player.volume = command.volume
             "reorder" -> {
-                QueueRules.validateOrder(queue.map { it.id }, command.ids)
-                val current = currentTrack()?.id
-                val position = player.currentPosition.coerceAtLeast(0)
-                val pass = oncePass()
-                queue = command.ids.map { id -> queue.first { it.id == id } }
-                rebuild(queue.indexOfFirst { it.id == current }.coerceAtLeast(0), position, player.playWhenReady, pass)
+                val byId = queue.associateBy { it.id }
+                val moves = QueueRules.reorderMoves(queue.map { it.id }, command.ids)
+                if (moves.isNotEmpty()) {
+                    val copies = if (repeat == "once") 2 else 1
+                    for ((from, to) in moves) {
+                        player.moveMediaItems(from * copies, (from + 1) * copies, to * copies)
+                    }
+                    queue = command.ids.map(byId::getValue)
+                }
             }
             "setShuffle" -> {
                 val current = currentTrack()
@@ -181,7 +229,6 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
                 rebuild(index.coerceAtLeast(0), if (index >= 0) position else 0, player.playWhenReady, if (index >= 0) pass else 0)
             }
         }
-        publish()
     }
 
     fun next() { if (queue.isNotEmpty()) seekLogical(QueueRules.manualNext(currentIndex(), queue.size), 0, player.playWhenReady) }
@@ -232,7 +279,9 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         }.toString())
     }
 
-    fun previous() { if (queue.isNotEmpty()) seekLogical(QueueRules.manualPrevious(currentIndex(), queue.size, player.currentPosition), 0, player.playWhenReady) }
+    fun previous(positionMs: Long = player.currentPosition) {
+        if (queue.isNotEmpty()) seekLogical(QueueRules.manualPrevious(currentIndex(), queue.size, positionMs), 0, player.playWhenReady)
+    }
 
     fun selectPhysical(index: Int, position: Long) {
         if (index >= 0 && queue.isNotEmpty()) seekLogical(QueueRules.logicalIndex(index, repeat).coerceIn(queue.indices), position.coerceAtLeast(0), player.playWhenReady)
@@ -259,6 +308,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
 
     private fun mediaItem(track: TrackEntity): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.contentUri)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist ?: "Bilinmeyen sanatçı")
+            .setAlbumTitle(track.album).setAlbumArtist(track.albumArtist)
             .setArtworkUri(Uri.parse("content://${context.packageName}.covers/track/${track.id}"))
             .setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
 
@@ -268,30 +318,48 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
     private fun duration() = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 } ?: 0
 
     private fun publish(persist: Boolean = true) {
-        if (closed) return
+        if (closed || applyingCommand) return
+        if (player.playbackState == Player.STATE_ENDED) recordedTrackId = null
+        val track = currentTrack()
+        if (player.isPlaying && track != null && recordedTrackId != track.id) {
+            recordedTrackId = track.id
+            (track.webpageUrl ?: track.youtubeId?.let(DownloadInput::watchUrl))?.let { ListeningHistory.record(context, it) }
+        }
+        if (publishedQueue !== queue) {
+            queueJson = JSArray().apply { queue.forEach { put(MobileContract.track(it)) } }
+            publishedQueue = queue
+        }
+        val position = player.currentPosition.coerceAtLeast(0)
         val state = JSObject().apply {
             put("availability", JSObject().apply { put("state", "available"); put("message", "Android medya oynatıcısı") })
-            put("queue", JSArray().apply { queue.forEach { put(trackJson(it)) } })
+            put("queue", queueJson)
             put("currentTrackId", currentTrack()?.id ?: JSONObject.NULL)
             put("isPlaying", player.isPlaying)
-            put("positionMs", player.currentPosition.coerceAtLeast(0))
+            put("positionMs", position)
             put("durationMs", duration())
             put("repeat", repeat); put("shuffle", shuffled); put("volume", player.volume)
             put("error", error ?: JSONObject.NULL); put("restoring", restoring)
             put("repeatPass", oncePass())
         }
         PlaybackState.publish(state)
-        if (persist && !restoring) {
-            lastPersist = android.os.SystemClock.elapsedRealtime()
-            val recovery = JSONObject().apply {
-                put("kind", "media3"); put("trackIds", JSArray(queue.map { it.id }))
-                put("currentTrackId", currentTrack()?.id ?: JSONObject.NULL)
-                put("positionMs", player.currentPosition.coerceAtLeast(0)); put("repeat", repeat)
-                put("shuffle", shuffled); put("volume", player.volume); put("oncePass", oncePass())
-            }.toString()
-            worker.execute {
-                try { MelodifyDatabase.get(context).melodify().savePlaybackRecovery(PlaybackRecoveryEntity(payload = recovery, updatedAt = System.currentTimeMillis())) }
-                catch (failure: Exception) { handler.post { error = "Oynatıcı kaydı yazılamadı: ${failure.message}"; publish(persist = false) } }
+        if (persist && !restoring) saveRecovery(position)
+    }
+
+    private fun saveRecovery(position: Long) {
+        lastPersist = android.os.SystemClock.elapsedRealtime()
+        val tracks = queue
+        val recovery = JSONObject().apply {
+            put("kind", "media3")
+            put("currentTrackId", currentTrack()?.id ?: JSONObject.NULL)
+            put("positionMs", position); put("repeat", repeat)
+            put("shuffle", shuffled); put("volume", player.volume); put("oncePass", oncePass())
+        }
+        worker.execute {
+            try {
+                recovery.put("trackIds", JSArray(tracks.map { it.id }))
+                MelodifyDatabase.get(context).melodify().savePlaybackRecovery(PlaybackRecoveryEntity(payload = recovery.toString(), updatedAt = System.currentTimeMillis()))
+            } catch (failure: Exception) {
+                handler.post { error = "Oynatıcı kaydı yazılamadı: ${failure.message}"; publish(persist = false) }
             }
         }
     }
@@ -304,13 +372,5 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         probeStop?.let(handler::removeCallbacks)
         player.removeListener(listener)
         worker.shutdown()
-    }
-
-    private fun trackJson(track: TrackEntity) = JSObject().apply {
-        put("id", track.id); put("libraryId", track.libraryId); put("contentUri", track.contentUri)
-        put("fileName", track.fileName); put("relativePath", track.relativePath); put("title", track.title)
-        put("artist", track.artist ?: JSONObject.NULL); put("durationMs", track.durationMs ?: JSONObject.NULL)
-        put("youtubeId", track.youtubeId ?: JSONObject.NULL); put("access", if (track.missing) "missing" else "available")
-        put("modifiedTimeMs", track.modifiedTimeMs); put("sizeBytes", track.sizeBytes)
     }
 }
