@@ -52,18 +52,15 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen }: {
     })
   }
 
-  if (snapshot.availability.state !== 'available') return (
-    <section aria-labelledby="playlists-title"><p className="mobile-eyebrow">HER ANA BİR LİSTE</p><h1 id="playlists-title">Listelerin</h1><p className="mobile-description">Beğendiğin parçaları kendi sıranla bir araya getir.</p><FeaturePlaceholder icon="playlists" title="Sana özel bir seçki" description="Çalma listelerin ve beğendiklerin burada yer alacak." availability={snapshot.availability} /></section>
-  )
+  if (snapshot.availability.state !== 'available') {
+    return <FeaturePlaceholder icon="playlists" title="Çalma listeleri" description="Kayıtlı çalma listeleri burada görünür." availability={snapshot.availability} />
+  }
 
   return (
-    <section aria-labelledby="playlists-title">
-      <p className="mobile-eyebrow">HER ANA BİR LİSTE</p>
-      <h1 id="playlists-title">{selected?.name ?? (selectedId ? 'Liste bulunamadı' : 'Listelerin')}</h1>
+    <>
       {selectedId && !selected && <p role="status">Bu liste kaldırılmış veya başka bir kitaplığa ait olabilir. Geri dönerek listelerini görebilirsin.</p>}
       {!selectedId && (
         <>
-          <p className="mobile-description">Beğendiğin parçaları kendi sıranla bir araya getir.</p>
           <button type="button" className="mobile-action-button" disabled={pending || library.folder?.access !== 'granted'} onClick={() => openDialog('create')}>Yeni liste</button>
           {!library.folder && <p>Liste oluşturmak için önce kitaplık klasörünü seç.</p>}
           <ul className="mobile-playlist-cards" aria-label="Çalma listeleri">{snapshot.playlists.map((playlist) => <li key={playlist.id}><button type="button" onClick={() => onOpen(playlist.id)}><TrackArtwork className="mobile-playlist-art" track={trackMap.get(playlist.trackIds[0])} accessible={library.folder?.access === 'granted'} /><span><strong>{playlist.name}</strong><small>{playlist.trackIds.length} parça</small><span>{playlist.description}</span></span></button></li>)}</ul>
@@ -72,8 +69,8 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen }: {
       )}
       {selected && (
         <>
-          <p className="mobile-description">{selected.description || 'Sevdiğin parçalar, senin sıranla.'}</p>
-          <p>{selected.trackIds.length} parça</p>
+          {selected.description && <p className="mobile-description">{selected.description}</p>}
+          <p className="mobile-list-status">{selected.trackIds.length} parça</p>
           <div className="mobile-button-row">
             <button className="mobile-action-button" disabled={pending || !tracks.some((track) => track.access === 'available') || library.folder?.access !== 'granted'} onClick={() => { void play(false) }}>Çal</button>
             <button className="mobile-action-button" disabled={pending || tracks.length < 2 || library.folder?.access !== 'granted'} onClick={() => { void play(true) }}>Karışık çal</button>
@@ -82,7 +79,7 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen }: {
             <button className="mobile-action-button" disabled={pending} onClick={() => openDialog('delete')}>Listeyi sil</button>
           </div>
           {hasMissingTracks && <p role="status">Bazı parçalar mevcut kitaplıkta bulunamadı. Sıralamadan önce kitaplığı kontrol et.</p>}
-          <QueueList tracks={tracks} currentTrackId={null} pending={pending || hasMissingTracks} onSelect={(trackId) => { const playable = tracks.filter((track) => track.access === 'available'); if (playable.some((track) => track.id === trackId)) void perform(() => mobilePlatform.playback.dispatch({ type: 'loadQueue', tracks: playable, startTrackId: trackId })) }} onReorder={(trackIds) => { void dispatch({ type: 'reorder', playlistId: selected.id, trackIds }) }} />
+          {tracks.length > 0 && <QueueList key={selected.id} tracks={tracks} pending={pending || hasMissingTracks} onSelect={(trackId) => { const playable = tracks.filter((track) => track.access === 'available'); if (playable.some((track) => track.id === trackId)) void perform(() => mobilePlatform.playback.dispatch({ type: 'loadQueue', tracks: playable, startTrackId: trackId })) }} onReorder={(trackIds) => { void dispatch({ type: 'reorder', playlistId: selected.id, trackIds }) }} />}
           <details className="mobile-settings-card"><summary>Listeden parça çıkar</summary><label className="mobile-form">Listede parça ara<input type="search" value={removeQuery} onChange={(event) => setRemoveQuery(event.target.value)} /></label>{removable.slice(0, 50).map((track) => <button key={track.id} className="mobile-action-button" disabled={pending} onClick={() => { void dispatch({ type: 'removeTrack', playlistId: selected.id, trackId: track.id }) }}>{track.title} çıkar</button>)}{removable.length > 50 && <p>Daha fazla parça için aramanı daralt.</p>}</details>
         </>
       )}
@@ -90,6 +87,6 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen }: {
       {(dialog === 'create' || (dialog === 'edit' && selected)) && <PlaylistEditor key={dialog} playlist={dialog === 'edit' ? selected! : null} pending={pending} error={error} onCancel={() => setDialog(null)} onSave={(name, description) => dispatch(dialog === 'edit' ? { type: 'update', playlistId: selected!.id, name, description } : { type: 'create', libraryId: library.folder!.id, name, description })} />}
       {dialog === 'delete' && selected && <MobileDialog title="Liste silinsin mi?" busy={pending} onCancel={() => setDialog(null)}><p>“{selected.name}” listesi kaldırılacak. Ses dosyaları korunur.</p>{error && <p role="alert">{error}</p>}<button className="mobile-action-button" disabled={pending} onClick={() => { void dispatch({ type: 'delete', playlistId: selected.id }).then((saved) => { if (saved) setDialog(null) }) }}>Listeyi silmeyi onayla</button></MobileDialog>}
       {dialog === 'add' && selected && <MobileDialog title="Listeye parça ekle" busy={pending} onCancel={() => setDialog(null)}><label className="mobile-form">Parça ara<input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label><p>{candidates.length} uygun parça</p><ul className="mobile-picker-list">{candidates.slice(0, 50).map((track) => <li key={track.id}><button className="mobile-action-button" disabled={pending} onClick={() => { void dispatch({ type: 'addTrack', playlistId: selected.id, trackId: track.id }) }}>{track.title} ekle</button></li>)}</ul>{candidates.length > 50 && <p>Daha fazla parça için aramanı daralt.</p>}{error && <p role="alert">{error}</p>}</MobileDialog>}
-    </section>
+    </>
   )
 }

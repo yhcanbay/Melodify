@@ -301,3 +301,23 @@ Bağımlılıkları kilit dosyasından kur
 - Test sonunda yalnız Melodify oynatımı duraklatıldı. Dosya silme, uygulama verisi temizleme, başka uygulamaya müdahale veya sistem ayarı değişikliği yapılmadı. İstendiği gibi adım 5 başlatılmadan duruldu.
 
 **Kullanıcı yeniden devam ederse:** Sıradaki iş adım 5: tek aktif işli kalıcı indirme kuyruğu, dataSync foreground servisi, iptal/yeniden deneme ve kesinti kurtarması. Native listeler/aktarım adım 6, çerez/araç güncelleme adım 7'de kalır. Release için 30 dakika, çok parçalı gerçek akış, Bluetooth/kulaklık/arama, farklı API/16 KB ve fiziksel erişim kaybı kontrolleri açık. Telefon işlemlerinde genel sınırları ve yalnız önceki araç denemesine verilmiş sınırlı onayın kapsamını koru; yeni temizlik gereksinimini otomatik yetki sayma.
+
+**9 Aralık 2026 · Oynatma ve telefon arayüzü düzeltmeleri**
+
+- Parça seçimi kitaplığı küçük gruplar halinde Room'dan okuyor, her klasörün erişimini bir kez doğruluyor ve aynı kuyrukta doğrudan seçilen parçaya geçiyor. Capacitor komutu parça kimliklerini gönderiyor ve eski komut biçimi de okunabiliyor.
+- Sıra ekranındaki hareketler mevcut Media3 öğelerini taşıyor. Çalan parça, konum ve bir kez tekrarın mevcut geçişi korunuyor. Konum ilerlerken uygulamanın tüm durumu yenilenmiyor. Tam oynatıcı görünürken yalnız konum bilgisi okunuyor.
+- Başlık, alt gezinme, mini oynatıcı ve satırlar sıkılaştırıldı. Kitaplıkta parça satırının tamamı dokunulabilir, seçili parça vurgulanıyor ve sıralama düğmeleri aynı satırda. Klasör işlemleri açılır bölümde.
+- Lint, mobil ve masaüstü derlemeleri, 15 mobil davranış testi, 10.000 parçalık veriyle 43 arayüz kontrolü ve 14 Android birim testi geçti. Debug APK üretildi ve imzası doğrulandı. Bu bilgisayarda yeni bir debug anahtarı kullanıldı.
+- Telefon doğrulaması bekliyor. İlk dokunuştan ses başlangıcına kadar süreyi ve şarkı çalarken kuyruğun yeniden sıralanmasında konumun kesintisiz ilerlemesini gerçek çok parçalı kitaplıkta ölç. Kalıcı liste motoru adım 6 kapsamında.
+
+**9 Aralık 2026 · Çalma sırası ve ekran başlığı**
+
+- Çalma sırası sayfalama yerine sanallaştırılmış tek liste kullanıyor. Çalan parça etiketleniyor ve “Çalana git” ile bulunuyor. “Sırala” açıldığında tutamaçlar görünüyor. Sürükleme kenarda kaydırıyor, tutamaca dokunmak yukarı ve aşağı taşıma seçeneklerini açıyor.
+- Ayrı marka çubuğu kaldırıldı. Ekran başlığı, geri ve ayarlar tek satırda birleşti. Kitaplığın arama, sıralama ve parça satırları mevcut düzeniyle çalışıyor.
+- Lint, 15 mobil davranış testi, 10.000 parçalık sıra dahil 44 mobil arayüz kontrolü ve debug APK derlemesi geçti. Güncelleme eşleşen imzayla telefona kuruldu. 149 parçalık kitaplığın kimlikleri, kuyruk sırası ve seçili parça güncelleme sonrasında korundu.
+- Gerçek telefonda başlık 48 CSS piksel ölçüldü. Sıranın sonuna kaydırma, çalan parçaya dönüş ve dokunarak taşıma menüsü doğrulandı. Çalan parça taşındığında oynatıcı çalmaya devam etti ve konum 635 ms’den 1.250 ms’ye ilerledi. Deneme sonrası önceki sıra, konum ve duraklatılmış durum geri yüklendi. İlk dokunuştan ses başlangıcına kadar süre ölçümü açık.
+
+**9 Aralık 2026 · Kitaplık ve Sıra satırlarının birleştirilmesi**
+
+- Kitaplık ve Sıra aynı kapaklı parça satırını kullanıyor. Sıra satırında oynatma simgesinin yerini üç çizgili tutamaç alıyor. Ayrı sıralama kipi ve çalan parçaya gitme düğmesi kaldırıldı. Sıra her açıldığında seçili parçayı kendiliğinden görünür alana getiriyor.
+- Lint, 15 mobil davranış testi, 10.000 parçalık sıraya yeniden giriş dahil 45 arayüz kontrolü ve debug APK derlemesi geçti. Güncelleme aynı imzayla telefona kuruldu. Kitaplıktaki 149 parça ve kayıtlı sıra korundu. Telefonda 112. sıradaki seçili parçaya otomatik kaydırma ve tutamaçtan basılı sürükleme doğrulandı. Deneme sonunda önceki sıra geri yüklendi.

@@ -34,6 +34,9 @@ abstract class MelodifyDao {
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
     abstract fun track(id: String): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    abstract fun tracksByIds(ids: List<String>): List<TrackEntity>
+
     @Query("UPDATE tracks SET missing = 1 WHERE libraryId = :libraryId")
     abstract fun markTracksMissing(libraryId: String)
 

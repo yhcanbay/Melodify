@@ -15,7 +15,7 @@ export function createWebPlatform(): MobilePlatform {
       getSnapshot: async () => createPreviewSnapshot().library,
       pickFolder: unavailable, scan: unavailable, getCover: unavailable, addListener,
     },
-    playback: { getSnapshot: async () => createPreviewSnapshot().playback, dispatch: unavailable, addListener },
+    playback: { getSnapshot: async () => createPreviewSnapshot().playback, getPosition: async () => ({ currentTrackId: null, positionMs: 0 }), dispatch: unavailable, addListener },
     downloads: {
       getSnapshot: async () => createPreviewSnapshot().downloads,
       search: unavailable, enqueue: unavailable, cancel: unavailable, cancelSearch: unavailable,

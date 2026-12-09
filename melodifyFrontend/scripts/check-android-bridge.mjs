@@ -366,7 +366,7 @@ try {
     await evaluate(`(() => { const input = document.querySelector('[aria-label="Parça konumu"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '2400'); input.dispatchEvent(new Event('input', {bubbles:true})) })()`)
     await evaluate(`document.querySelector('[aria-label="Parça konumu"]').dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowRight',bubbles:true}))`)
     await waitPlayback((state) => !state.isPlaying && Math.abs(state.positionMs - 2400) < 400, 'sürgüden konum ayarı')
-    await waitFor(`Math.abs(Number(document.querySelector('[aria-label="Parça konumu"]')?.value) - 2400) < 400 && document.querySelector('.mobile-player-controls label')?.textContent.includes('0:02')`)
+    await waitFor(`Math.abs(Number(document.querySelector('[aria-label="Parça konumu"]')?.value) - 2400) < 400 && document.querySelector('.mobile-player-timeline')?.textContent.includes('0:02')`)
     await command('Accessibility.enable')
     const accessibility = await command('Accessibility.getFullAXTree')
     assert.ok(accessibility.nodes.some((node) => node.role?.value === 'slider' && node.name?.value === 'Parça konumu'), 'Erişilebilir konum sürgüsü bulunamadı.')

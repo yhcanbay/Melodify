@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
-import melodifyIcon from '../../../public/melodify-icon.svg'
 import { applyAppearance, readAppearance, saveAppearance } from '../../../src/shared/appearance'
 import { MobileIcon } from '../components/MobileIcon'
 import { MiniPlayer } from '../features/player/MiniPlayer'
@@ -9,6 +8,15 @@ import { manageSubscriptions } from '../platform/subscriptions'
 import { initialNavigation, MOBILE_TABS, reduceNavigation } from './navigation'
 import { MobileScreen } from './MobileScreen'
 import { useMobileSnapshot } from './useMobileSnapshot'
+
+const screenTitles = {
+  library: 'Kitaplığın',
+  downloads: 'Ara ve indir',
+  playlists: 'Listelerin',
+  queue: 'Çalma sırası',
+  player: 'Şimdi çalıyor',
+  settings: 'Ayarlar',
+}
 
 export function MobileApp() {
   const [navigation, navigate] = useReducer(reduceNavigation, initialNavigation)
@@ -55,27 +63,29 @@ export function MobileApp() {
       .catch((cause) => setBackError(describePlatformError(cause)))
   }, [navigation, connectionAttempt])
 
-  const activeLabel = navigation.overlay === 'settings' ? 'Ayarlar' : navigation.overlay === 'player' ? 'Oynatıcı' : MOBILE_TABS.find((tab) => tab.id === navigation.tab)!.label
+  const screen = navigation.overlay ?? navigation.tab
+  let title = screenTitles[screen]
+  if (screen === 'playlists' && navigation.playlistId && snapshot?.playlists.availability.state === 'available') {
+    title = snapshot.playlists.playlists.find((playlist) => playlist.id === navigation.playlistId)?.name ?? 'Liste bulunamadı'
+  }
 
   return (
     <div className="mobile-shell">
       <div className="mobile-ambient" aria-hidden="true" />
-      <header className="mobile-header">
-        {navigation.overlay || navigation.playlistId ? (
-          <button type="button" className="mobile-icon-button" aria-label="Geri" onClick={goBack}>
-            <MobileIcon name="back" />
-          </button>
-        ) : <img src={melodifyIcon} width="40" height="40" alt="" />}
-        <span className="mobile-brand">
-          Melodify<small>Her anın bir melodisi var.</small>
-        </span>
-        {!navigation.overlay && (
-          <button type="button" className="mobile-icon-button" aria-label="Ayarları aç" onClick={() => navigate({ type: 'openSettings' })}>
-            <MobileIcon name="settings" />
-          </button>
-        )}
-      </header>
-      <main className="mobile-content" ref={contentRef} tabIndex={-1} aria-label={activeLabel}>
+      <main className="mobile-content" data-screen={screen} ref={contentRef} tabIndex={-1} aria-labelledby="mobile-screen-title">
+        <header className="mobile-screen-header">
+          {(navigation.overlay || navigation.playlistId) && (
+            <button type="button" className="mobile-icon-button" aria-label="Geri" onClick={goBack}>
+              <MobileIcon name="back" />
+            </button>
+          )}
+          <h1 id="mobile-screen-title" title={title}>{title}</h1>
+          {!navigation.overlay && (
+            <button type="button" className="mobile-icon-button" aria-label="Ayarları aç" onClick={() => navigate({ type: 'openSettings' })}>
+              <MobileIcon name="settings" />
+            </button>
+          )}
+        </header>
         {mobilePlatform.kind === 'web' && (
           <p className="mobile-preview-note">Tarayıcı önizlemesi · Cihaz özellikleri Android uygulamasında açılır.</p>
         )}
@@ -98,7 +108,7 @@ export function MobileApp() {
         )}
       </main>
       <footer className="mobile-footer">
-        {snapshot && <MiniPlayer snapshot={snapshot.playback} onOpen={() => navigate({ type: 'openPlayer' })} />}
+        {snapshot && navigation.overlay !== 'player' && <MiniPlayer snapshot={snapshot.playback} onOpen={() => navigate({ type: 'openPlayer' })} />}
         <nav className="mobile-tabs" aria-label="Ana gezinme">
           {MOBILE_TABS.map((tab) => (
             <button

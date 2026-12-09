@@ -41,9 +41,7 @@ export function SettingsScreen({ snapshot, appearance, onAppearanceChange, onRef
   }
 
   return (
-    <section aria-labelledby="settings-title">
-      <p className="mobile-eyebrow">SANA GÖRE MELODIFY</p>
-      <h1 id="settings-title">Ayarlar</h1>
+    <>
       <section className="mobile-settings-card" aria-labelledby="appearance-title">
         <h2 id="appearance-title">Görünüm</h2>
         <label>Tema<select value={appearance.theme} onChange={(event) => onAppearanceChange({ ...appearance, theme: event.target.value === 'light' ? 'light' : 'dark' })}><option value="dark">Koyu</option><option value="light">Açık</option></select></label>
@@ -78,6 +76,6 @@ export function SettingsScreen({ snapshot, appearance, onAppearanceChange, onRef
         <p>Çerez dosyası: {snapshot.settings.cookiesImported ? 'İçe aktarıldı' : 'İçe aktarılmadı'}</p>
       </section>
       <details className="mobile-settings-card"><summary>Uygulama bilgileri</summary><dl><div><dt>Sürüm</dt><dd>{snapshot.settings.appVersion}</dd></div><div><dt>Ortam</dt><dd>{snapshot.settings.platform === 'android' ? `Android API ${snapshot.settings.androidApi}` : 'Tarayıcı önizlemesi'}</dd></div><div><dt>İşlemci</dt><dd>{snapshot.settings.supportedAbis.join(', ') || '—'}</dd></div><div><dt>Köprü protokolü</dt><dd>{snapshot.settings.protocolVersion}</dd></div></dl></details>
-    </section>
+    </>
   )
 }

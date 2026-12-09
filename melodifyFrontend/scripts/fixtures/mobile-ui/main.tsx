@@ -16,16 +16,18 @@ snapshot.library.tracks = Array.from({ length: 10000 }, (_, index) => ({
   title: `Parça ${String(index).padStart(5, '0')}`, fileName: `Parça ${index}.mp3`, relativePath: `Albüm/Parça ${index}.mp3`,
   artist: 'Sanatçı', durationMs: 100000, youtubeId: null, access: 'available' as const, modifiedTimeMs: index, sizeBytes: 1000,
 }))
-const listeners = new Set<() => void>()
+const listeners = new Set<(scope?: 'playback') => void>()
 const commands: MobilePlaybackCommand[] = []
 const playlistCommands: MobilePlaylistCommand[] = []
 let coverRequests = 0
-const fixture = { commands, playlistCommands, failNextPlaylistCommand: false, get coverRequests() { return coverRequests } }
+let fullReads = 0
+const fixture = { commands, playlistCommands, failNextPlaylistCommand: false, get coverRequests() { return coverRequests }, get fullReads() { return fullReads } }
 Object.assign(window, { fixture })
 snapshot.playlists.playlists = [{ id: 'fixture-playlist', libraryId: 'fixture-library', name: 'Yol müzikleri', description: 'Deneme listesi', trackIds: ['fixture-track-0', 'fixture-track-1', 'fixture-track-2'], createdAt: '2026-11-09', updatedAt: '2026-11-09' }]
-mobilePlatform.readSnapshot = async () => structuredClone(snapshot)
+mobilePlatform.readSnapshot = async () => { fullReads++; return structuredClone(snapshot) }
 mobilePlatform.subscribe = (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 mobilePlatform.library.getCover = async () => { coverRequests++; return { uri: null } }
+mobilePlatform.playback.getSnapshot = async () => structuredClone(snapshot.playback)
 mobilePlatform.playback.dispatch = async (command) => {
   commands.push(command)
   if (command.type === 'loadQueue') {
@@ -39,9 +41,12 @@ mobilePlatform.playback.dispatch = async (command) => {
   if (command.type === 'setVolume') snapshot.playback.volume = command.volume
   if (command.type === 'setRepeat') snapshot.playback.repeat = command.mode
   if (command.type === 'setShuffle') snapshot.playback.shuffle = command.enabled
-  if (command.type === 'reorder') snapshot.playback.queue = command.trackIds.map((id) => snapshot.playback.queue.find((track) => track.id === id)!)
+  if (command.type === 'reorder') {
+    const tracksById = new Map(snapshot.playback.queue.map((track) => [track.id, track]))
+    snapshot.playback.queue = command.trackIds.map((id) => tracksById.get(id)!)
+  }
   if (command.type === 'selectTrack') snapshot.playback.currentTrackId = command.trackId
-  listeners.forEach((listener) => listener())
+  listeners.forEach((listener) => listener('playback'))
 }
 mobilePlatform.playlists.dispatch = async (command) => {
   playlistCommands.push(command)

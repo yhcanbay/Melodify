@@ -8,6 +8,9 @@ const paths = {
   back: 'M15 5l-7 7 7 7',
   play: 'M8 4l12 8-12 8z',
   pause: 'M7 4h3v16H7zM14 4h3v16h-3z',
+  previous: 'M5 5v14m14-14L8 12l11 7z',
+  next: 'M19 5v14M5 5l11 7-11 7z',
+  drag: 'M5 7h14M5 12h14M5 17h14',
 } as const
 
 export type MobileIconName = keyof typeof paths

@@ -1,5 +1,6 @@
 package com.yhcanbay.melodify.playback
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class PlaybackCommand(
@@ -12,9 +13,13 @@ data class PlaybackCommand(
             val type = json.opt("type") as? String ?: error("Oynatıcı komutu gerekli.")
             return when (type) {
                 "loadQueue" -> {
-                    val tracks = json.optJSONArray("tracks") ?: error("Kuyruk gerekli.")
+                    val compact = json.has("trackIds")
+                    val tracks = json.opt(if (compact) "trackIds" else "tracks") as? JSONArray ?: error("Kuyruk gerekli.")
                     require(tracks.length() in 1..10000) { "Kuyruk 1–10000 parça içermeli." }
-                    val ids = (0 until tracks.length()).map { tracks.getJSONObject(it).getString("id") }
+                    val ids = (0 until tracks.length()).map {
+                        val id = if (compact) tracks.opt(it) else tracks.optJSONObject(it)?.opt("id")
+                        id as? String ?: error("Parça kimliği geçersiz.")
+                    }
                     require(ids.all(uuid::matches) && ids.distinct().size == ids.size) { "Parça kimlikleri geçersiz." }
                     val start = json.opt("startTrackId") as? String
                     require(start != null && start in ids) { "Başlangıç parçası kuyrukta olmalı." }

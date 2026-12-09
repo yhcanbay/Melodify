@@ -27,6 +27,10 @@ async function click(selector) {
   await window.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click()`)
 }
 
+async function clickMoveAction(label) {
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('dialog[open] button')).find(button => button.textContent === ${JSON.stringify(label)}).click()`)
+}
+
 async function fill(selector, value) {
   await window.webContents.executeJavaScript(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); const prototype = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
 }
@@ -61,12 +65,13 @@ async function run() {
   })
   await window.loadURL(`http://127.0.0.1:${server.address().port}`)
   await expectHeading('Kitaplığın')
-  await waitFor(`document.querySelector('.mobile-mini-player')?.disabled === true`)
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('.mobile-mini-bar')`), null)
   checks++
   await window.loadURL(`http://127.0.0.1:${server.address().port}/fixture/`)
   await expectHeading('Kitaplığın')
   await waitFor(`document.querySelectorAll('[data-track-id]').length > 0 && document.querySelectorAll('[data-track-id]').length < 30`)
   assert.ok(await window.webContents.executeJavaScript('window.fixture.coverRequests < 30'))
+  assert.ok(await window.webContents.executeJavaScript(`(() => { const header = document.querySelector('.mobile-screen-header'); return header.getBoundingClientRect().height <= 52 && !!header.querySelector('h1') && !!header.querySelector('[aria-label="Ayarları aç"]') })()`))
   checks++
   await window.webContents.executeJavaScript(`(() => { const list = document.querySelector('.mobile-library-viewport'); list.scrollTop = list.scrollHeight; list.dispatchEvent(new Event('scroll')) })()`)
   await waitFor(`document.querySelector('[data-track-id="fixture-track-9999"]') !== null && document.querySelectorAll('[data-track-id]').length < 30`)
@@ -79,8 +84,10 @@ async function run() {
   await window.webContents.executeJavaScript(`(() => { const input = document.querySelector('#library-query'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Parça 00001'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await waitFor(`document.querySelectorAll('[data-track-id]').length === 1 && document.querySelector('[data-track-id="fixture-track-1"]') !== null`)
   checks++
-  await click('[data-track-id] button')
+  await click('[data-track-id] .mobile-track-info')
   await waitFor(`document.querySelector('[aria-label="Mini oynatıcıdan duraklat"]') !== null`)
+  await waitFor(`document.querySelector('[data-track-id="fixture-track-1"] [aria-current="true"]') !== null`)
+  assert.equal(await window.webContents.executeJavaScript('window.fixture.fullReads'), 1, 'Oynatma kitaplığın yeniden okunmasına yol açtı.')
   await click('[aria-label="Mini oynatıcıdan duraklat"]')
   await waitFor(`document.querySelector('[aria-label="Mini oynatıcıdan oynat"]') !== null`)
   checks++
@@ -98,24 +105,65 @@ async function run() {
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Sıra').click()`)
   await expectHeading('Çalma sırası')
   await waitFor(`document.querySelectorAll('[data-queue-index]').length === 10`)
-  await click('[data-queue-index="0"] button[aria-label$="aşağı taşı"]')
-  await waitFor(`document.querySelector('.mobile-queue-track')?.textContent === 'Parça 00001'`)
-  await click('[data-queue-index="1"] button[aria-label$="yukarı taşı"]')
-  await waitFor(`document.querySelector('.mobile-queue-track')?.textContent === 'Parça 00000'`)
+  assert.ok(await window.webContents.executeJavaScript(`document.querySelector('[data-queue-index]').getBoundingClientRect().height <= 60`))
+  assert.ok(await window.webContents.executeJavaScript(`(() => {
+    const row = document.querySelector('[data-queue-index="0"]');
+    return !!row.querySelector('.mobile-track-button[aria-current] .mobile-track-cover') &&
+      !!row.querySelector('.mobile-drag-handle svg') &&
+      !row.querySelector('.mobile-track-button > svg') &&
+      !Array.from(document.querySelectorAll('main button')).some(button => ['Sırala', 'Çalana git'].includes(button.textContent));
+  })()`))
+  await click('[data-queue-index="0"] .mobile-drag-handle')
+  await waitFor(`document.querySelector('dialog[open]') !== null`)
+  await clickMoveAction('Aşağı taşı')
+  await waitFor(`document.querySelector('.mobile-queue-viewport .mobile-track-info strong')?.textContent === 'Parça 00001'`)
+  await click('[data-queue-index="1"] .mobile-drag-handle')
+  await waitFor(`document.querySelector('dialog[open]') !== null`)
+  await clickMoveAction('Yukarı taşı')
+  await waitFor(`document.querySelector('.mobile-queue-viewport .mobile-track-info strong')?.textContent === 'Parça 00000'`)
   checks++
   const dragPoints = await window.webContents.executeJavaScript(`(() => { const handle = document.querySelector('.mobile-drag-handle').getBoundingClientRect(); const target = document.querySelector('[data-queue-index="1"]').getBoundingClientRect(); return { x: Math.round(handle.left + handle.width / 2), y: Math.round(handle.top + handle.height / 2), targetY: Math.round(target.bottom - 8) } })()`)
   window.webContents.debugger.attach('1.3')
   await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragPoints.x, y: dragPoints.y, button: 'left', buttons: 1, clickCount: 1 })
-  await waitFor(`document.querySelector('.mobile-sr-only[role="status"]')?.textContent.includes('hedef sıra')`)
   await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragPoints.x, y: dragPoints.targetY, buttons: 1 })
-  await waitFor(`document.querySelector('.mobile-sr-only[role="status"]')?.textContent.includes('hedef sıra 3')`)
+  await waitFor(`document.querySelector('.mobile-sr-only[role="status"]')?.textContent.includes('hedef sıra 2')`)
   await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragPoints.x, y: dragPoints.targetY, button: 'left', buttons: 0, clickCount: 1 })
+  await waitFor(`document.querySelector('.mobile-queue-viewport .mobile-track-info strong')?.textContent === 'Parça 00001'`)
+  assert.ok(await window.webContents.executeJavaScript(`document.querySelector('[data-queue-index="1"] [aria-current] .mobile-track-info strong')?.textContent === 'Parça 00000' && !document.querySelector('dialog[open]')`))
+  const touch = await window.webContents.executeJavaScript(`(() => { const handle = document.querySelector('.mobile-drag-handle').getBoundingClientRect(); return {x: Math.round(handle.left + handle.width / 2), y: Math.round(handle.top + handle.height / 2)} })()`)
+  await window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] })
+  await window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await waitFor(`document.querySelector('dialog[open] h2')?.textContent === 'Parça 00001'`)
   window.webContents.debugger.detach()
-  await waitFor(`document.querySelector('.mobile-queue-track')?.textContent === 'Parça 00001'`)
+  await click('dialog > button:last-child')
+  await waitFor(`document.querySelector('dialog[open]') === null`)
   checks++
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Kitaplık').click()`)
   await expectHeading('Kitaplığın')
   await waitFor(`document.querySelectorAll('.mobile-tabs button').length === 4 && document.querySelector('.mobile-tabs button[aria-current="page"]')?.textContent === 'Kitaplık'`)
+  checks++
+
+  await waitFor(`document.querySelector('[data-track-id="fixture-track-0"] button:enabled') !== null`)
+  await window.webContents.executeJavaScript(`(() => { const list = document.querySelector('.mobile-library-viewport'); list.scrollTop = list.scrollHeight / 2; })()`)
+  await waitFor(`document.querySelector('[data-track-id="fixture-track-5000"] button:enabled') !== null`)
+  await click('[data-track-id="fixture-track-5000"] button')
+  await waitFor(`window.fixture.commands.at(-1)?.type === 'loadQueue' && window.fixture.commands.at(-1).tracks.length === 10000`)
+  const selectedTrackVisible = `(() => {
+    const viewport = document.querySelector('.mobile-queue-viewport');
+    const current = viewport?.querySelector('[data-track-id="fixture-track-5000"] [aria-current]');
+    if (!current) return false;
+    const bounds = viewport.getBoundingClientRect();
+    const row = current.getBoundingClientRect();
+    return row.top >= bounds.top && row.bottom <= bounds.bottom && viewport.scrollTop > 100000;
+  })()`
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Sıra').click()`)
+  await waitFor(selectedTrackVisible)
+  await window.webContents.executeJavaScript(`document.querySelector('.mobile-queue-viewport').dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}))`)
+  await waitFor(`document.activeElement?.closest('[data-queue-index]')?.dataset.queueIndex === '9999' && document.querySelectorAll('[data-queue-index]').length < 30`)
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Kitaplık').click()`)
+  await expectHeading('Kitaplığın')
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Sıra').click()`)
+  await waitFor(selectedTrackVisible)
   checks++
 
   const tabs = [
@@ -190,7 +238,7 @@ async function run() {
   await waitFor(`document.querySelector('dialog[open]') === null && document.querySelector('.mobile-playlist-cards strong')?.textContent === 'Yeni seçki'`)
   checks++
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mobile-tabs button')).find(button => button.textContent === 'Kitaplık').click(); document.documentElement.style.fontSize = '24px'`)
-  await waitFor(`document.querySelector('[data-track-id]')?.getBoundingClientRect().height >= 144`)
+  await waitFor(`document.querySelector('[data-track-id]')?.getBoundingClientRect().height >= 87`)
   await waitFor(`document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth`)
   const touchTargets = await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('button, input, select')).filter(element => element.getClientRects().length > 0).every(element => element.getBoundingClientRect().height >= 48)`)
   assert.equal(touchTargets, true, 'Büyük yazıda dokunma hedefi 48 px altında.')

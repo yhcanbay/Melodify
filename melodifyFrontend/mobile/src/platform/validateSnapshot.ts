@@ -1,5 +1,6 @@
 import { MOBILE_PROTOCOL_VERSION } from '../../../src/shared/mobile.ts'
-import type { MobileSnapshot } from '../../../src/shared/mobile.ts'
+import type { MobilePlaybackSnapshot, MobileSnapshot } from '../../../src/shared/mobile.ts'
+import type { PlaybackPosition } from './contracts.ts'
 import { MobilePlatformError } from './errors.ts'
 
 type RecordValue = Record<string, unknown>
@@ -51,9 +52,31 @@ function tracks(value: unknown) {
   }
 }
 
+export function assertPlaybackPosition(value: unknown): asserts value is PlaybackPosition {
+  record(value)
+  nullableText(value.currentTrackId)
+  number(value.positionMs)
+}
+
+export function assertPlaybackSnapshot(value: unknown): asserts value is MobilePlaybackSnapshot {
+  record(value)
+  availability(value.availability)
+  tracks(value.queue)
+  boolean(value.isPlaying)
+  boolean(value.shuffle)
+  number(value.volume)
+  check((value.volume as number) <= 1)
+  nullableText(value.error)
+  boolean(value.restoring)
+  check(value.repeatPass === 0 || value.repeatPass === 1)
+  number(value.durationMs)
+  choice(value.repeat, ['off', 'once', 'one'])
+  assertPlaybackPosition(value)
+}
+
 export function assertMobileSnapshot(value: unknown): asserts value is MobileSnapshot {
   record(value)
-  for (const feature of ['library', 'playback', 'downloads', 'playlists', 'settings']) {
+  for (const feature of ['library', 'downloads', 'playlists', 'settings']) {
     record(value[feature])
     availability(value[feature].availability)
   }
@@ -65,18 +88,7 @@ export function assertMobileSnapshot(value: unknown): asserts value is MobileSna
   tracks(library.tracks)
   boolean(library.scanning)
   nullableText(library.error)
-  tracks(playback.queue)
-  nullableText(playback.currentTrackId)
-  boolean(playback.isPlaying)
-  boolean(playback.shuffle)
-  number(playback.volume)
-  check((playback.volume as number) <= 1)
-  nullableText(playback.error)
-  boolean(playback.restoring)
-  check(playback.repeatPass === 0 || playback.repeatPass === 1)
-  number(playback.positionMs)
-  number(playback.durationMs)
-  choice(playback.repeat, ['off', 'once', 'one'])
+  assertPlaybackSnapshot(playback)
   array(downloads.jobs)
   boolean(downloads.engineReady)
   nullableText(downloads.persistenceError)

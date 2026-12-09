@@ -10,12 +10,15 @@ export function useMobileSnapshot(platform: MobilePlatform) {
   const [subscriptionError, setSubscriptionError] = useState<string | null>(null)
 
   useEffect(() => {
-    const store = createSnapshotStore(() => platform.readSnapshot(), describePlatformError)
+    const store = createSnapshotStore(() => platform.readSnapshot(), describePlatformError, () => platform.playback.getSnapshot())
     let active = true
     setSubscriptionError(null)
     const refresh = () => { void store.refresh() }
     const unsubscribeStore = store.subscribe(() => setState(store.getSnapshot()))
-    const unsubscribePlatform = platform.subscribe(refresh, (error) => {
+    const unsubscribePlatform = platform.subscribe((scope) => {
+      if (scope === 'playback') void store.refreshPlayback()
+      else refresh()
+    }, (error) => {
       if (active) setSubscriptionError(describePlatformError(error))
     })
     const onVisible = () => { if (document.visibilityState === 'visible') refresh() }

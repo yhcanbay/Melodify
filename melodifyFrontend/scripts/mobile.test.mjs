@@ -119,6 +119,46 @@ test('Öne dönüşte alınan yeni native durumu eski istek sonucuyla değişmez
   store.dispose()
 })
 
+test('Oynatıcı olayı kitaplığı okumaz ve geç dönen eski oynatıcı durumunu reddeder', async () => {
+  const older = deferred()
+  const newer = deferred()
+  const initial = createPreviewSnapshot()
+  let fullReads = 0
+  let playbackReads = 0
+  const store = createSnapshotStore(async () => { fullReads++; return initial }, String,
+    () => (++playbackReads === 1 ? older.promise : newer.promise))
+
+  await store.refresh()
+  const first = store.refreshPlayback()
+  const second = store.refreshPlayback()
+  newer.resolve({ ...initial.playback, positionMs: 2500 })
+  await second
+  older.resolve({ ...initial.playback, positionMs: 500 })
+  await first
+  assert.equal(fullReads, 1)
+  assert.equal(store.getSnapshot().snapshot.library, initial.library)
+  assert.equal(store.getSnapshot().snapshot.playback.positionMs, 2500)
+  store.dispose()
+})
+
+test('Öne dönüş sürerken alınan oynatıcı olayı tam durumla birlikte kaybolmaz', async () => {
+  const full = deferred()
+  const playback = deferred()
+  const initial = createPreviewSnapshot()
+  let playbackReads = 0
+  const store = createSnapshotStore(() => full.promise, String, () => { playbackReads++; return playback.promise })
+  const refresh = store.refresh()
+  await store.refreshPlayback()
+  assert.equal(playbackReads, 0)
+  full.resolve(initial)
+  await refresh
+  assert.equal(playbackReads, 1)
+  playback.resolve({ ...initial.playback, positionMs: 1000 })
+  await playback.promise
+  assert.equal(store.getSnapshot().snapshot.playback.positionMs, 1000)
+  store.dispose()
+})
+
 test('Yenileme hatası son durumu korur ve tekrar denemeyle düzelir', async () => {
   let fail = false
   const store = createSnapshotStore(async () => {

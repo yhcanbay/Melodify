@@ -90,6 +90,7 @@ object ProbePlayback {
 
     fun pause() {
         handler.post {
+            if (!requestedPlayback) return@post
             requestedPlayback = false
             val current = player
             if (synchronized(lock) { playing }) current?.pause()

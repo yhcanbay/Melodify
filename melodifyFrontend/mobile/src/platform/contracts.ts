@@ -16,6 +16,7 @@ import type {
 } from '../../../src/shared/mobile'
 
 export type Unsubscribe = () => void
+export type PlaybackPosition = Pick<MobilePlaybackSnapshot, 'currentTrackId' | 'positionMs'>
 
 export interface LibraryBridge {
   getSnapshot(): Promise<MobileLibrarySnapshot>
@@ -27,6 +28,7 @@ export interface LibraryBridge {
 
 export interface PlaybackBridge {
   getSnapshot(): Promise<MobilePlaybackSnapshot>
+  getPosition(): Promise<PlaybackPosition>
   dispatch(command: MobilePlaybackCommand): Promise<void>
   addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
@@ -69,5 +71,5 @@ export interface MobilePlatform {
   playlists: PlaylistsBridge
   settings: SettingsBridge
   readSnapshot(): Promise<MobileSnapshot>
-  subscribe(listener: () => void, onError: (error: unknown) => void): Unsubscribe
+  subscribe(listener: (scope?: 'playback') => void, onError: (error: unknown) => void): Unsubscribe
 }

@@ -22,7 +22,7 @@ export function MobileScreen({ navigation, snapshot, appearance, onAppearanceCha
   if (navigation.overlay === 'player') return <PlayerScreen snapshot={snapshot.playback} />
 
   switch (navigation.tab) {
-    case 'library': return <LibraryScreen snapshot={snapshot.library} />
+    case 'library': return <LibraryScreen snapshot={snapshot.library} currentTrackId={snapshot.playback.currentTrackId} />
     case 'downloads': return <DownloadsScreen snapshot={snapshot.downloads} folder={snapshot.settings.downloadFolder} />
     case 'playlists': return <PlaylistsScreen snapshot={snapshot.playlists} library={snapshot.library} selectedId={navigation.playlistId} onOpen={onOpenPlaylist} />
     case 'queue': return <QueueScreen snapshot={snapshot.playback} />
