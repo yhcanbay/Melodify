@@ -6,6 +6,7 @@ import { createSnapshotStore } from '../mobile/src/platform/snapshotStore.ts'
 import { manageSubscriptions } from '../mobile/src/platform/subscriptions.ts'
 import { assertMobileSnapshot } from '../mobile/src/platform/validateSnapshot.ts'
 import { playlistBackup, playlistRowId, playlistRows, playablePlaylist } from '../mobile/src/features/playlists/playlistTracks.ts'
+import { parseCloudPlaylist, reconcileCloudPlaylists } from '../src/shared/cloudPlaylists.ts'
 
 function deferred() {
   let resolve
@@ -13,6 +14,25 @@ function deferred() {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej })
   return { promise, resolve, reject }
 }
+
+test('Bulut listeleri boş cihaza gelir ve iki yönlü eşitleme yalnız daha yeni sürümleri aktarır', () => {
+  const playlist = (id, date) => parseCloudPlaylist({
+    id, name: id, description: '', createdAt: '2026-12-01', updatedAt: date,
+    tracks: [{ title: 'Eksik parça', fileName: 'C:\\Müzik\\Şarkı.mp3', youtubeId: 'AAAAAAAAAAA' }],
+  })
+  const old = '2026-12-02T00:00:00Z'
+  const recent = '2026-12-10T00:00:00Z'
+  const remote = [playlist('bulut', recent), playlist('cihaz', old), playlist('eslesmis', recent), playlist('silinen', recent)]
+  const local = [playlist('bulut', old), playlist('cihaz', recent), playlist('eslesmis', recent), playlist('yerel', recent)]
+  const removed = new Set(['silinen'])
+  assert.deepEqual(reconcileCloudPlaylists([], remote, removed).restore, remote.slice(0, 3))
+  const { restore, upload } = reconcileCloudPlaylists(local, remote, removed)
+  assert.deepEqual(restore, [remote[0]])
+  assert.deepEqual(upload, [local[1], local[3]])
+  assert.equal(restore[0].tracks[0].fileName, 'Şarkı.mp3')
+  assert.equal(restore[0].updatedAt, '2026-12-10T00:00:00.000Z')
+  assert.deepEqual(reconcileCloudPlaylists(remote, remote, removed), { restore: [], upload: [] })
+})
 
 test('Buluttan gelen eksik liste girdileri sırada kalır ve yedekte cihaz yolu yer almaz', () => {
   const snapshot = createPreviewSnapshot()

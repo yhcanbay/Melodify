@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import './App.css'
 import './Studio.css'
 import './Appearance.css'
@@ -9,7 +9,7 @@ import { ListeningHistoryPage } from './components/ListeningHistoryPage'
 import { useCloudLibrary } from './useCloudLibrary'
 import { useCloudPlaylists } from './useCloudPlaylists'
 import { useListeningHistory } from './useListeningHistory'
-import { createPlaylistTrackResolver, playlistVideoId } from './shared/cloudPlaylists'
+import { createPlaylistTrackResolver, playlistVideoId, type CloudPlaylist } from './shared/cloudPlaylists'
 import type { DownloadResult, ExportedTrack, ImportProgress, LibrarySnapshot, MediaCommand, MusicTrack, Playlist, PlaylistTrack, SearchResult } from './shared/melodify'
 
 const MIME_BY_EXTENSION: Record<string, string[]> = {
@@ -474,11 +474,28 @@ function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([])
   const [loadedPlaylistFolder, setLoadedPlaylistFolder] = useState('')
   const [isRestoringPlaylists, setIsRestoringPlaylists] = useState(false)
+  const libraryFolderRef = useRef('')
+  const signedInUserId = useRef(listeningHistory.user?.id)
+  const applyCloudPlaylists = useCallback(async (folder: string, userId: string, remote: CloudPlaylist[], signal: AbortSignal) => {
+    signal.throwIfAborted()
+    if (signedInUserId.current !== userId || libraryFolderRef.current !== folder) return
+    setIsRestoringPlaylists(true)
+    try {
+      const result = await window.melodifyApi.restoreCloudPlaylists(folder, remote)
+      if (signedInUserId.current === userId && libraryFolderRef.current === folder) {
+        setPlaylists(result.playlists)
+      }
+    } finally {
+      setIsRestoringPlaylists(false)
+    }
+  }, [])
   const resolvePlaylistTrack = useMemo(() => createPlaylistTrackResolver(libraryTracks), [libraryTracks])
   const cloudPlaylists = useCloudPlaylists(
     listeningHistory.user?.id,
+    libraryFolder,
     libraryFolder && loadedPlaylistFolder === libraryFolder ? playlists : null,
     resolvePlaylistTrack,
+    applyCloudPlaylists,
   )
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null)
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState('')
@@ -538,8 +555,6 @@ function App() {
   const pendingBlobUrlRef = useRef('')
   const repeatedTrackIdRef = useRef<string | null>(null)
   const likeSaveInFlightRef = useRef(false)
-  const libraryFolderRef = useRef('')
-  const signedInUserId = useRef(listeningHistory.user?.id)
 
   useEffect(() => {
     signedInUserId.current = listeningHistory.user?.id
@@ -978,32 +993,6 @@ function App() {
       }
     } catch (err) {
       console.error('Çalma listeleri yüklenirken hata:', err)
-    }
-  }
-
-  const restorePlaylists = async () => {
-    if (!libraryFolder || !listeningHistory.user || isRestoringPlaylists) return
-    const folder = libraryFolder
-    const userId = listeningHistory.user.id
-    setIsRestoringPlaylists(true)
-    try {
-      const remote = await cloudPlaylists.fetchPlaylists()
-      if (signedInUserId.current !== userId || libraryFolderRef.current !== folder) return
-      const result = await window.melodifyApi.restoreCloudPlaylists(folder, remote)
-      if (libraryFolderRef.current !== folder) return
-      setPlaylists(result.playlists)
-      setLoadedPlaylistFolder(folder)
-      showToast(result.restored
-        ? `${result.restored} çalma listesi geri yüklendi.`
-        : 'Geri yüklenecek yeni çalma listesi bulunamadı.')
-    } catch (error) {
-      if (libraryFolderRef.current === folder) void loadPlaylists(folder)
-      const code = (error as { code?: string } | null)?.code
-      showToast(code === 'PGRST205' || code === '42P01'
-        ? 'Supabase’te bulut çalma listeleri SQL şemasını çalıştır.'
-        : 'Bulut çalma listeleri geri yüklenemedi.')
-    } finally {
-      setIsRestoringPlaylists(false)
     }
   }
 
@@ -2439,9 +2428,9 @@ function App() {
                     </div>
                     <div className="collection-actions">
                       {listeningHistory.user ? (
-                        <button type="button" onClick={() => void restorePlaylists()}
-                          disabled={!libraryFolder || isRestoringPlaylists || isLoading}>
-                          {isRestoringPlaylists ? 'Geri yükleniyor…' : 'Buluttan geri yükle'}
+                        <button type="button" onClick={cloudPlaylists.refresh}
+                          disabled={!libraryFolder || cloudPlaylists.state?.busy || isLoading}>
+                          {cloudPlaylists.state?.busy ? 'Eşitleniyor…' : 'Şimdi eşitle'}
                         </button>
                       ) : (
                         <button type="button" onClick={() => setActiveTab('history')}>Bulut için giriş yap</button>

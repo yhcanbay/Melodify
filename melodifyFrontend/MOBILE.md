@@ -50,7 +50,7 @@ android/app/build/outputs/apk/debug/app-debug.apk
 | `npm run android:build` | Senkronizasyon ardından Gradle wrapper ile debug APK oluşturur. |
 | `npm run android:run` | Senkronizasyon ardından bağlı cihaza/emülatöre derler ve yükler. |
 
-Android Studio'da `android/` klasörünü açın. IDE içindeki Gradle JDK ayarını da JDK 21 yapın; IDE, terminal betiğinin Java seçimini kendiliğinden kullanmaz. Henüz release anahtarı, mağaza imzalama yapılandırması veya yayın süreci oluşturulmadı.
+Android Studio'da `android/` klasörünü açın. IDE içindeki Gradle JDK ayarını da JDK 21 yapın; IDE, terminal betiğinin Java seçimini kendiliğinden kullanmaz. GitHub APK’sı `:app:assembleRelease` çıktısı üzerine Melodify dağıtım anahtarı ile imzalanır. Aynı uygulama kimliğine güncelleme yayınlamak için aynı imzalama anahtarı kullanılmalıdır.
 
 Temiz bir checkout'ta Android Studio/Gradle'ı doğrudan kullanmadan önce `npm run prepare:android-tools` çalıştırın. Büyük `library` ve `ffmpeg` AAR dosyaları, `android-tools.json` SHA-256 değerleriyle doğrulanarak `.cache/android-tools/repository/` içindeki yerel Maven deposuna hazırlanır. Gradle bu iki modülü yalnızca bu depodan çözer; diğer bağımlılıklar mevcut Google/Maven Central depolarını kullanır. İlk indirme internet gerektirir; doğrulanmış önbellek sonraki derlemelerde kullanılır.
 
@@ -59,7 +59,7 @@ Temiz bir checkout'ta Android Studio/Gradle'ı doğrudan kullanmadan önce `npm 
 Mobil paket de proje kökündeki `.env` dosyasından `VITE_SUPABASE_URL` ve `VITE_SUPABASE_PUBLISHABLE_KEY` değerlerini okur. Masaüstüyle aynı projede [dinleme geçmişi](supabase/migrations/20261202000000_listening_events.sql), [kitaplık](supabase/migrations/20261202000001_library_tracks.sql) ve [çalma listesi](supabase/migrations/20261202000002_cloud_playlists.sql) şemalarını kullanın. Ayarlar’daki **Hesap ve dinleme geçmişi** bölümünde aynı hesapla oturum açın.
 
 - **Ayarlar → Bulut kitaplığı** bölümünden YouTube parçalarını eşitleyebilir ve eksikleri seçili kitaplık klasörüne indirebilirsiniz. Bu işlem için Android kitaplık klasöründe yazma izni gerekir.
-- **Listeler → Bulut çalma listeleri** bölümündeki geri yükleme, aynı kimlikteki daha yeni listeyi korur. Android yerel listeleri Room’da saklar. Bulut yedeği parça sırasını ve kaynak kimliğini taşır.
+- **Listeler → Bulut çalma listeleri** seçili kitaplığı oturum açılınca ve bağlantı geri gelince otomatik eşitler. Aynı kimlikteki daha yeni liste korunur. Android yerel listeleri Room’da saklar. Bulut kaydı parça sırasını ve kaynak kimliğini taşır.
 - **Ayarlar → Kitaplığını taşı** bölümü Windows ile ortak JSON 1.0 şemasını kullanır. Android’de yerel medya çöp kutusu, Android 11 ve desteklenen depolama sağlayıcısıyla kullanılabilir.
 
 ## Yerel araçların bulunması

@@ -44,7 +44,7 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
   const canDownload = missing.some((track) => track.youtubeId)
   const folder = library.folder
   const accessible = folder?.access === 'granted'
-  const busy = pending || cloud.busy
+  const busy = pending
   const candidates = dialog === 'add' && selected ? library.tracks.filter((track) => track.access === 'available' && !playlistContains(selected, track) && `${track.title} ${track.artist ?? ''}`.toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr'))) : []
   const removable = tracks.filter((track) => track.title.toLocaleLowerCase('tr').includes(removeQuery.toLocaleLowerCase('tr')))
 
@@ -110,11 +110,10 @@ export function PlaylistsScreen({ snapshot, library, selectedId, onOpen, cloud, 
             <details className="mobile-settings-card">
               <summary>Bulut çalma listeleri</summary>
               {cloud.signedIn ? (
-                <button className="mobile-action-button" disabled={busy || !accessible} onClick={() => { void cloud.restore() }}>Buluttan geri yükle</button>
+                <button className="mobile-action-button" disabled={busy || cloud.busy || !accessible} onClick={cloud.refresh}>Şimdi eşitle</button>
               ) : <button className="mobile-action-button" onClick={onOpenSettings}>Bulut için giriş yap</button>}
               {cloud.syncState?.status && <p role="status">{cloud.syncState.status}</p>}
               {cloud.syncState?.error && <p role="alert">{cloud.syncState.error}</p>}
-              {cloud.status && <p role={cloud.status.error ? 'alert' : 'status'}>{cloud.status.text}</p>}
             </details>
           )}
           <ul className="mobile-playlist-cards" aria-label="Çalma listeleri">

@@ -24,7 +24,7 @@ class MelodifyPlaylistsPlugin : FoundationPlugin() {
     fun restoreCloud(call: PluginCall) = write(call) {
         val id = call.data.opt("libraryId") as? String ?: error("Kitaplık kimliği gerekli.")
         val playlists = call.data.optJSONArray("playlists") ?: error("Bulut listeleri gerekli.")
-        JSObject().put("restored", PlaylistRepository.restore(context, id, playlists))
+        JSObject().put("restored", PlaylistRepository.restore(context, id, playlists, call.data))
     }
 
     @PluginMethod

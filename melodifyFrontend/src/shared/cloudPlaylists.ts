@@ -3,6 +3,17 @@ import type { MusicTrack, Playlist, PlaylistTrack } from './melodify'
 type CloudPlaylistTrack = Omit<PlaylistTrack, 'filePath'>
 export type CloudPlaylist = Omit<Playlist, 'tracks'> & { tracks: CloudPlaylistTrack[] }
 
+export function reconcileCloudPlaylists(local: CloudPlaylist[], remote: CloudPlaylist[], removed: ReadonlySet<string>) {
+  const localById = new Map(local.map((playlist) => [playlist.id, playlist]))
+  const remoteById = new Map(remote.map((playlist) => [playlist.id, playlist]))
+  const isNewer = (playlist: CloudPlaylist, other: CloudPlaylist | undefined) =>
+    !other || Date.parse(playlist.updatedAt) > Date.parse(other.updatedAt)
+  return {
+    upload: local.filter((playlist) => !removed.has(playlist.id) && isNewer(playlist, remoteById.get(playlist.id))),
+    restore: remote.filter((playlist) => !removed.has(playlist.id) && isNewer(playlist, localById.get(playlist.id))),
+  }
+}
+
 const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/
 const comparable = (value: string) => value.replace(/\\/g, '/').toLowerCase()
 
@@ -64,7 +75,7 @@ export function parseCloudPlaylist(value: unknown): CloudPlaylist {
 
   const { id, name, description, createdAt, updatedAt, tracks } = playlist
   return {
-    id, name, createdAt, updatedAt,
+    id, name, createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(),
     description: typeof description === 'string' ? description : '',
     tracks: tracks.map((track) => {
       if (!track || typeof track.title !== 'string' || typeof track.fileName !== 'string') {
@@ -74,7 +85,7 @@ export function parseCloudPlaylist(value: unknown): CloudPlaylist {
         title: track.title,
         fileName: plainFileName(track.fileName),
         extension: typeof track.extension === 'string' ? track.extension : undefined,
-        addedAt: typeof track.addedAt === 'string' ? track.addedAt : undefined,
+        addedAt: typeof track.addedAt === 'string' && Number.isFinite(Date.parse(track.addedAt)) ? new Date(track.addedAt).toISOString() : undefined,
         youtubeId: playlistVideoId(track),
       }
     }),

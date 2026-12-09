@@ -1,7 +1,7 @@
 {
   "name": "melodifyfrontend",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.4",
   "description": "Melodify masaüstü müzik uygulaması",
   "type": "module",
   "scripts": {

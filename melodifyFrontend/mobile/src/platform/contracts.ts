@@ -51,7 +51,7 @@ export interface DownloadsBridge {
 export interface PlaylistsBridge {
   getSnapshot(): Promise<MobilePlaylistsSnapshot>
   dispatch(command: MobilePlaylistCommand): Promise<void>
-  restoreCloud(options: { libraryId: string; playlists: CloudPlaylist[] }): Promise<{ restored: number }>
+  restoreCloud(options: ListeningAccount & { libraryId: string; playlists: CloudPlaylist[] }): Promise<{ restored: number }>
   getPendingRemovals(account: ListeningAccount): Promise<{ ids: string[] }>
   markRemovalsSynced(options: ListeningAccount & { ids: string[] }): Promise<void>
   addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>

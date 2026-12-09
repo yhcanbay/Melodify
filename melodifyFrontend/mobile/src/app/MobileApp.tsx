@@ -26,7 +26,7 @@ export function MobileApp() {
   const [backError, setBackError] = useState<string | null>(null)
   const { snapshot, phase, error, subscriptionError, refresh, connectionAttempt } = useMobileSnapshot(mobilePlatform)
   const cloud = useMobileCloud(snapshot)
-  const cloudPlaylists = useMobilePlaylists(cloud.history.user?.id, snapshot)
+  const cloudPlaylists = useMobilePlaylists(cloud.history.user?.id, snapshot, cloud.history.accountReady)
   const contentRef = useRef<HTMLElement>(null)
 
   const goBack = useCallback(() => {

@@ -89,15 +89,19 @@ object PlaylistRepository {
         if (values.isNotEmpty()) MelodifyDatabase.get(context).melodify().markPlaylistRemovalsSynced(key, values)
     }
 
-    fun restore(context: Context, libraryId: String, payload: JSONArray): Int {
+    fun restore(context: Context, libraryId: String, payload: JSONArray, account: JSONObject): Int {
         require(payload.length() <= 1000) { "Bir istekte en fazla 1000 liste geri yüklenebilir." }
+        val key = ListeningHistory.accountKey(account)
         val incoming = (0 until payload.length()).map { index -> parseCloud(libraryId, payload.getJSONObject(index)) }
         val db = MelodifyDatabase.get(context)
         var restored = 0
         db.runInTransaction {
             val dao = db.melodify()
             requireLibrary(dao, libraryId)
+            ListeningHistory.requireCurrentAccount(context, key)
+            val removed = dao.pendingPlaylistRemovals(key).toSet()
             for (playlist in incoming) {
+                if (playlist.id in removed) continue
                 val existing = dao.playlist(libraryId, playlist.id)
                 if (existing != null && existing.updatedAt >= playlist.updatedAt) continue
                 dao.savePlaylist(playlist)
@@ -169,13 +173,13 @@ object PlaylistRepository {
         require(tracks.length() <= 10000) { "Bir liste en fazla 10.000 parça içerebilir." }
         val items = (0 until tracks.length()).map { index ->
             val track = tracks.getJSONObject(index)
-            val fileName = track.requiredText("fileName", 4096).substringAfterLast('/').substringAfterLast('\\')
+            val fileName = track.text("fileName").orEmpty().substringAfterLast('/').substringAfterLast('\\')
             val addedAt = track.text("addedAt")?.let { runCatching { timestamp(parseDate(it)) }.getOrNull() }
-            PlaylistEntry(UUID.randomUUID().toString(), track.requiredText("title", 4096), fileName,
+            PlaylistEntry(UUID.randomUUID().toString(), track.text("title").orEmpty(), fileName,
                 track.text("extension").orEmpty().take(12), addedAt,
                 track.text("youtubeId")?.takeIf(videoId::matches) ?: LibraryRules.youtubeId(fileName), null)
         }
-        return PlaylistEntity(libraryId, id, name, payload.description(), created, updated, encode(items))
+        return PlaylistEntity(libraryId, id, name, payload.text("description").orEmpty(), created, updated, encode(items))
     }
 
     private fun JSONObject.text(key: String): String? = (opt(key) as? String)?.trim()

@@ -118,7 +118,7 @@ Genel bir `npm test` betiği yoktur. Mobilde `test:mobile` ve `check:mobile-ui`,
 
 Çalma listesi kaydı iki JSON biçimini de günceller. Diskte parça yolları kitaplık köküne göre göreli ve `/` ayıracıyla saklanır; yüklenirken mutlak yollara dönüştürülür. Kök dosya ve alt klasördeki kayıtları okuyabilme davranışını, mevcut ID'leri ve kitaplığın taşınabilirliğini koru. Alt klasördeki kayıtlar aynı ID'li kök kayıtların üzerine geçer.
 
-Çalma listeleri oturum açıldığında yedeklenir ve kullanıcının isteğiyle geri yüklenir. Bulut kaydına yerel yol gönderme. Eşlemede YouTube kimliğine öncelik ver ve eksik girdilerin sırasını koru. Yerel liste silme ve geri yükleme işlemleri aynı kayıt kuyruğunu kullanır.
+Çalma listeleri oturum açıldığında seçili kitaplık ile bulut arasında eşitlenir. Bulut kaydına yerel yol gönderme. Eşlemede YouTube kimliğine öncelik ver ve eksik girdilerin sırasını koru. Yerel liste silme ve geri yükleme işlemleri aynı kayıt kuyruğunu kullanır.
 
 Kitaplık klasörü ile indirme klasörü farklı olabilir. Toplu içe aktarma eksik parçaları son seçili kitaplık klasörüne indirir. Yeni özelliklerde bu iki hedefi birbirine karıştırma. Kalıcı veri biçimini değiştirirken mevcut dosyaları okuyabilmeyi ve gerekiyorsa veri geçişini ele al.
 

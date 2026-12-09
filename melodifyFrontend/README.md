@@ -94,8 +94,10 @@ Aynı Supabase projesini kullanan başka bir uygulama, kullanıcı giriş yaptı
 
 ## Bulut çalma listeleri
 
-Mevcut Supabase projende **SQL Editor** bölümünde [bulut çalma listeleri şemasını](supabase/migrations/20261202000002_cloud_playlists.sql) bir kez çalıştır. Melodify'da aynı hesapla giriş yaptığında seçili kitaplıktaki listeler otomatik yedeklenir. Buna Beğendiklerim de dahildir. Liste adı, açıklama, parça sırası ve varsa YouTube video kimlikleri kaydedilir. Cihazdaki dosya yolları yerel liste dosyalarında kalır.
+Mevcut Supabase projende **SQL Editor** bölümünde bulut çalma listeleri şemasını bir kez çalıştır. [SQL şeması](supabase/migrations/20261202000002_cloud_playlists.sql)
 
-Başka bir kurulumda kitaplık klasörünü seçip **Çalma Listeleri → Buluttan geri yükle** düğmesine bas. Aynı kimlikteki liste için en son güncellenen sürüm korunur. Aynı ada sahip farklı listeler ayrı kalır. Eksik parçalar listede görünür. YouTube bağlantısı bilinenleri listenin **Eksik parçaları indir** düğmesiyle indirebilirsin. Bağlantısı olmayan parçayı kopyaladığında Melodify dosya adı kitaplıkta tekse parçayı eşleştirir.
+Masaüstünde veya Android’de aynı hesapla giriş yaptığında Melodify seçili kitaplıktaki listeleri ve Beğendiklerim’i bulutla otomatik eşitler. Aynı kimlikteki listenin daha yeni sürümü korunur. **Çalma Listeleri → Şimdi eşitle** düğmesiyle eşitlemeyi hemen çalıştırabilirsin. Tarayıcıda oturum açarak buluttaki listeleri ve parça sıralarını görebilirsin.
+
+Liste adı, açıklama, parça sırası ve varsa YouTube video kimlikleri bulutta saklanır. Cihazdaki dosya yolları yerelde kalır. Eksik parçalar listede görünür ve bağlantısı bilinenler **Eksik parçaları indir** düğmesiyle indirilebilir. Bağlantısı olmayan parçayı kopyaladığında Melodify dosya adı kitaplıkta tekse parçayı eşleştirir.
 
 Oturum açıkken listeyi Melodify'dan silmek bulut kaydını da kaldırır. Bağlantı kesilirse silme isteği cihazda bekler. Başka cihazlarda duran yerel liste dosyaları için silme işlemi o cihazda yapılır.

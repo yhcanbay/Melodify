@@ -345,3 +345,8 @@ Bağımlılıkları kilit dosyasından kur
 - Kitaplık, Sıra ve mini oynatıcı aynı sanatçı/albüm gösterimini kullanıyor. Yüklenen kapaklar yer tutucunun üzerine geliyor. Liste işlemleri seçenekler menüsünde ve Ayarlar’daki açılır bölümlerde yön işareti var.
 - Önce masaüstü uyarlamalarını içeren APK, ardından tam oynatıcılı APK aynı imzayla Android 13 telefona kuruldu. Altı köprü, yeniden açılışta aynı 149 parça kimliği, kitaplık arama ve JPEG kapak doğrulandı. Supabase giriş arayüzü açılabilir durumda. Canlı eşitleme için oturum açılmadı. Cihazdaki indirme araçları hazırlanmamış ve canlı indirme denenmedi.
 - Telefonda iki yönlü yatay kaydırma, dikey hareketin parçayı koruması, oynat/duraklat, ses sürgüsü, Android geri davranışı ve Sıra’ya geçiş doğrulandı. Deneme sonunda kayıtlı sıra, seçili parça ve ses düzeyi geri yüklendi. Beş ana görünümde 360 CSS piksel genişlikte taşma görülmedi ve 24 piksel yazı boyutunda oynatıcı kontrol edildi. Lint, 16 mobil davranış testi, 53 arayüz kontrolü, 18 Android birim testi ve imzalı APK derlemesi geçti.
+
+**10 Aralık 2026 · Çift yönlü liste eşitlemesi ve Android 1.0.4**
+
+- Mobil ve masaüstü, oturum açıldığında ve bağlantı geri geldiğinde buluttaki listeleri okuyor. Seçili kitaplığa yalnız eksik veya daha yeni liste sürümleri aktarılıyor. Bekleyen silme isteği olan liste cihazda yeniden oluşturulmuyor. Tarayıcıda aynı hesapla listeler ve sıralı parçalar görüntülenebiliyor.
+- Android dağıtım APK’sının uygulama kimliği `com.yhcanbay.melodify`, sürüm kodu `4`. APK depo dışındaki Melodify anahtarıyla imzalandı. Bu turda fiziksel telefon kurulumu ve canlı Supabase oturumu denenmedi.

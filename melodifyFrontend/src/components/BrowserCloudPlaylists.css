@@ -1,0 +1,39 @@
+.browser-playlists {
+  width: min(100% - 2rem, 46rem);
+  height: 100%;
+  margin-inline: auto;
+  padding-block: 2rem;
+  color: var(--text-primary, inherit);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.browser-playlists header,
+.browser-playlist-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.browser-playlists h1 { margin: .5rem 0; font-size: clamp(1.4rem, 5vw, 2rem); }
+.browser-playlists form { display: grid; max-width: 23rem; gap: .9rem; margin-top: 1rem; }
+.browser-playlists label { display: grid; gap: .35rem; }
+.browser-playlists button,
+.browser-playlists input {
+  min-height: 44px;
+  padding: .55rem .85rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .6rem;
+}
+
+.browser-playlists button:disabled { opacity: .55; }
+.browser-playlists details { padding: .7rem .85rem; border: 1px solid currentColor; border-radius: .65rem; margin-block: .6rem; }
+.browser-playlists summary { min-height: 44px; align-content: center; cursor: pointer; }
+.browser-playlists summary span { margin-left: .7rem; font-size: .875em; }
+.browser-playlists li { padding-block: .3rem; }
+.browser-playlists a { color: inherit; text-decoration: underline; }

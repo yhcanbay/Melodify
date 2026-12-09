@@ -11,10 +11,11 @@ export type ListeningStorage = {
   subscribe?(listener: () => void): () => void
 }
 
-export function useListeningHistory(storage: ListeningStorage, enabled = true) {
+export function useListeningHistory(storage?: ListeningStorage, enabled = true) {
   const [history, setHistory] = useState<ListeningHistorySnapshot | null>(null)
   const [localError, setLocalError] = useState('')
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null)
+  const [boundUserId, setBoundUserId] = useState<string | undefined>()
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle')
@@ -22,7 +23,7 @@ export function useListeningHistory(storage: ListeningStorage, enabled = true) {
   const userId = user?.id
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !storage) return
     let active = true
     const refresh = () => {
       void storage.loadListeningHistory().then((snapshot) => {
@@ -41,19 +42,23 @@ export function useListeningHistory(storage: ListeningStorage, enabled = true) {
 
   useEffect(() => {
     if (!enabled || !supabase) return
+    let revision = 0
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const current = ++revision
       const id = session?.user.id
-      void storage.setAccount?.(id ? { projectUrl, userId: id } : null).catch(() => {
-        setLocalError('Dinleme hesabı bu cihaza kaydedilemedi.')
-      })
+      void storage?.setAccount?.(id ? { projectUrl, userId: id } : null)
+        .then(() => { if (revision === current) setBoundUserId(id) })
+        .catch(() => { if (revision === current) setLocalError('Dinleme hesabı bu cihaza kaydedilemedi.') })
       setUser(session ? { id: session.user.id, email: session.user.email } : null)
     })
-    return () => subscription.unsubscribe()
+    return () => { revision++; subscription.unsubscribe() }
   }, [enabled, storage])
+
+  const accountReady = !!userId && (!storage?.setAccount || boundUserId === userId)
 
   useEffect(() => {
     const client = supabase
-    if (!enabled || !client || !userId) {
+    if (!enabled || !client || !storage || !userId || !accountReady) {
       setSyncState('idle')
       return
     }
@@ -101,10 +106,10 @@ export function useListeningHistory(storage: ListeningStorage, enabled = true) {
       window.clearInterval(retry)
       window.removeEventListener('online', sync)
     }
-  }, [enabled, storage, userId])
+  }, [accountReady, enabled, storage, userId])
 
   const record = async (videoUrl: string) => {
-    if (!storage.recordListeningEvent) return
+    if (!storage?.recordListeningEvent) return
     try {
       const account = userId ? { projectUrl, userId } : undefined
       const snapshot = await storage.recordListeningEvent(videoUrl, account)
@@ -145,7 +150,7 @@ export function useListeningHistory(storage: ListeningStorage, enabled = true) {
   }
 
   return {
-    history, localError, record, user, signIn, signOut, authBusy, authError, syncState,
+    history, localError, record, user, accountReady, signIn, signOut, authBusy, authError, syncState,
     syncNow: () => syncRef.current?.(),
     cloudConfigured: enabled && Boolean(supabase),
     cloudConfigError: enabled && cloudConfigError,
