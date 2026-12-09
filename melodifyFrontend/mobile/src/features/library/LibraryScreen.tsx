@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import type { MobileLibrarySnapshot } from '../../../../src/shared/mobile'
+import type { MobileLibrarySnapshot, MobileTrack } from '../../../../src/shared/mobile'
 import { FeaturePlaceholder } from '../../components/FeaturePlaceholder'
+import { MobileDialog } from '../../components/MobileDialog'
 import { mobilePlatform } from '../../platform'
 import { describePlatformError } from '../../platform/errors'
 import { VirtualTrackList } from './VirtualTrackList'
@@ -13,12 +14,15 @@ const accessMessages = {
 }
 const trackOrder = new Intl.Collator('tr')
 
-export function LibraryScreen({ snapshot, currentTrackId }: { snapshot: MobileLibrarySnapshot; currentTrackId: string | null }) {
+export function LibraryScreen({ snapshot, currentTrackId, onCloudRemove }: {
+  snapshot: MobileLibrarySnapshot; currentTrackId: string | null; onCloudRemove?: (id: string) => void
+}) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('title')
   const [pending, setPending] = useState(false)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [options, setOptions] = useState<MobileTrack | null>(null)
   const orderedTracks = useMemo(() => [...snapshot.tracks].sort((a, b) => {
     if (sort === 'modified') return b.modifiedTimeMs - a.modifiedTimeMs
     return sort === 'path' ? trackOrder.compare(a.relativePath, b.relativePath) : trackOrder.compare(a.title, b.title)
@@ -42,6 +46,14 @@ export function LibraryScreen({ snapshot, currentTrackId }: { snapshot: MobileLi
     setStarting(true)
     try { await perform(() => mobilePlatform.playback.dispatch({ type: 'loadQueue', tracks: playable, startTrackId: trackId })) }
     finally { setStarting(false) }
+  }
+
+  async function trash(track: MobileTrack) {
+    await perform(async () => {
+      const result = await mobilePlatform.library.trashTrack({ trackId: track.id, libraryId: track.libraryId })
+      setOptions(null)
+      if (!result.canceled && result.removedVideoId) onCloudRemove?.(result.removedVideoId)
+    })
   }
 
   return (
@@ -72,11 +84,19 @@ export function LibraryScreen({ snapshot, currentTrackId }: { snapshot: MobileLi
           </p>
           {snapshot.folder && (
             <>
-              {tracks.length > 0 && <VirtualTrackList tracks={tracks} currentTrackId={currentTrackId} accessible={snapshot.folder.access === 'granted'} disabled={busy} onPlay={(id) => { void play(id) }} resetKey={`${snapshot.folder.id}:${query}:${sort}`} />}
+              {tracks.length > 0 && <VirtualTrackList tracks={tracks} currentTrackId={currentTrackId} accessible={snapshot.folder.access === 'granted'} disabled={busy} onPlay={(id) => { void play(id) }} onTrackOptions={mobilePlatform.kind === 'android' ? setOptions : undefined} resetKey={`${snapshot.folder.id}:${query}:${sort}`} />}
               {!tracks.length && !busy && <p>{query ? 'Aramana uygun parça bulunamadı.' : 'Bu klasörde desteklenen ses dosyası bulunamadı.'}</p>}
             </>
           )}
         </>
+      )}
+      {options && (
+        <MobileDialog title={options.title} busy={pending} onCancel={() => setOptions(null)}>
+          <p>Android bu parçayı çöp kutusuna taşımadan önce onay ister.</p>
+          {onCloudRemove && options.youtubeId && <p>Bu, kitaplıktaki son kopyaysa parça bulut hesabından da kaldırılır.</p>}
+          {error && <p role="alert">{error}</p>}
+          <button className="mobile-action-button" disabled={pending} onClick={() => { void trash(options) }}>Çöp kutusuna taşı</button>
+        </MobileDialog>
       )}
     </div>
   )

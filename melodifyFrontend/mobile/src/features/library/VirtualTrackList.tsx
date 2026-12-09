@@ -1,15 +1,17 @@
 import { useEffect } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { MobileTrack } from '../../../../src/shared/mobile'
+import { MobileIcon } from '../../components/MobileIcon'
 import { useTrackViewport } from '../../components/useTrackViewport'
 import { TrackRow } from '../../components/TrackRow'
 
-export function VirtualTrackList({ tracks, currentTrackId, accessible, disabled, onPlay, resetKey }: {
+export function VirtualTrackList({ tracks, currentTrackId, accessible, disabled, onPlay, onTrackOptions, resetKey }: {
   tracks: MobileTrack[]
   currentTrackId: string | null
   accessible: boolean
   disabled: boolean
   onPlay: (id: string) => void
+  onTrackOptions?: (track: MobileTrack) => void
   resetKey: string
 }) {
   const { viewport, fontProbe, start, end, rowHeight, syncScroll, reveal } = useTrackViewport(tracks.length, 58)
@@ -35,7 +37,13 @@ export function VirtualTrackList({ tracks, currentTrackId, accessible, disabled,
       <ul className="mobile-track-list" aria-label="Kitaplık parçaları">
         {start > 0 && <li role="presentation" aria-hidden="true" style={{ height: start * rowHeight }} />}
         {tracks.slice(start, end).map((track, offset) => (
-          <TrackRow key={track.id} track={track} current={track.id === currentTrackId} accessible={accessible} disabled={disabled} onPlay={() => onPlay(track.id)} index={start + offset} total={tracks.length} height={rowHeight} />
+          <TrackRow key={track.id} track={track} current={track.id === currentTrackId} accessible={accessible} disabled={disabled} onPlay={() => onPlay(track.id)} index={start + offset} total={tracks.length} height={rowHeight}
+            options={onTrackOptions && (
+              <button type="button" className="mobile-icon-button mobile-track-options" aria-label={`${track.title} seçenekleri`} aria-haspopup="dialog"
+                disabled={disabled || !accessible || track.access !== 'available'} onClick={() => onTrackOptions(track)}>
+                <MobileIcon name="more" />
+              </button>
+            )} />
         ))}
         {end < tracks.length && <li role="presentation" aria-hidden="true" style={{ height: (tracks.length - end) * rowHeight }} />}
       </ul>

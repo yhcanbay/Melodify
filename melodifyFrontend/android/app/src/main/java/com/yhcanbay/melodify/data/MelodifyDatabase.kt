@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [LibraryEntity::class, TrackEntity::class, DownloadJobEntity::class, PlaybackRecoveryEntity::class],
-    version = 2,
+    entities = [LibraryEntity::class, TrackEntity::class, DownloadJobEntity::class, PlaybackRecoveryEntity::class, ListeningEventEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class MelodifyDatabase : RoomDatabase() {
@@ -27,11 +27,17 @@ abstract class MelodifyDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN metadataVersion INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val listeningMigration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS listening_events (id TEXT NOT NULL PRIMARY KEY, videoUrl TEXT NOT NULL, playedAt INTEGER NOT NULL, accountKey TEXT, synced INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_events_accountKey_synced_playedAt ON listening_events (accountKey, synced, playedAt)")
+            }
+        }
         @Volatile private var instance: MelodifyDatabase? = null
 
         fun get(context: Context): MelodifyDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, MelodifyDatabase::class.java, "melodify-mobile.db")
-                .addMigrations(trackMetadataMigration)
+                .addMigrations(trackMetadataMigration, listeningMigration)
                 // Never enable destructive migration or main-thread queries.
                 .build().also { instance = it }
         }

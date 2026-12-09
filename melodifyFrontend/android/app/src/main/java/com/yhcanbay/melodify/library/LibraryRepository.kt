@@ -97,6 +97,17 @@ object LibraryRepository {
 
     fun selectedLibrary(): LibraryEntity? = synchronized(lock) { current }
 
+    fun trackTrashed(trackId: String, libraryId: String): CompletableFuture<String?> =
+        CompletableFuture.supplyAsync({
+            val dao = MelodifyDatabase.get(appContext).melodify()
+            val track = dao.track(trackId)?.takeIf { it.libraryId == libraryId } ?: return@supplyAsync null
+            dao.saveTracks(listOf(track.copy(missing = true)))
+            val retained = dao.tracks(libraryId)
+            synchronized(lock) { if (current?.id == libraryId) tracks = retained }
+            signal()
+            track.youtubeId?.takeIf { id -> retained.none { !it.missing && it.youtubeId == id } }
+        }, worker)
+
     private fun scanIndex(library: LibraryEntity) {
         val scanner = LibraryScanner(appContext)
         val access = scanner.access(library)

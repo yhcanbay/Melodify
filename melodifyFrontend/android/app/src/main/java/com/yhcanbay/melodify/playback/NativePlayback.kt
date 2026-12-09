@@ -22,6 +22,8 @@ import com.yhcanbay.melodify.data.PlaybackRecoveryEntity
 import com.yhcanbay.melodify.data.TrackEntity
 import com.yhcanbay.melodify.BuildConfig
 import com.yhcanbay.melodify.downloads.ProbePlayback
+import com.yhcanbay.melodify.downloads.DownloadInput
+import com.yhcanbay.melodify.history.ListeningHistory
 import com.yhcanbay.melodify.library.LibraryScanner
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -39,6 +41,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
     private var shuffled = false
     private var restoring = true
     private var applyingCommand = false
+    private var recordedTrackId: String? = null
     private var error: String? = null
     private var lastPersist = 0L
     private var backgroundProbe: String? = null
@@ -49,6 +52,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            recordedTrackId = null
             if (backgroundProbe != null) { probeTransitions++; logProbe("transition") }
         }
         override fun onEvents(player: Player, events: Player.Events) { publish(persist = !restoring) }
@@ -180,6 +184,16 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
                 require(index >= 0) { "Parça kuyrukta bulunamadı." }
                 seekLogical(index, 0, true)
             }
+            "removeTrack" -> {
+                val index = queue.indexOfFirst { it.id == command.trackId }
+                if (index >= 0) {
+                    if (currentTrack()?.id == command.trackId) player.pause()
+                    val from = QueueRules.physicalIndex(index, repeat)
+                    val to = QueueRules.physicalIndex(index + 1, repeat)
+                    player.removeMediaItems(from, to)
+                    queue = queue.filterNot { it.id == command.trackId }
+                }
+            }
             "setRepeat" -> {
                 val index = currentIndex()
                 val position = player.currentPosition.coerceAtLeast(0)
@@ -302,6 +316,12 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
 
     private fun publish(persist: Boolean = true) {
         if (closed || applyingCommand) return
+        if (player.playbackState == Player.STATE_ENDED) recordedTrackId = null
+        val track = currentTrack()
+        if (player.isPlaying && track != null && recordedTrackId != track.id) {
+            recordedTrackId = track.id
+            (track.webpageUrl ?: track.youtubeId?.let(DownloadInput::watchUrl))?.let { ListeningHistory.record(context, it) }
+        }
         if (publishedQueue !== queue) {
             queueJson = JSArray().apply { queue.forEach { put(MobileContract.track(it)) } }
             publishedQueue = queue

@@ -6,9 +6,12 @@ import { TransferSettings } from '../transfer/TransferSettings'
 import { mobilePlatform } from '../../platform'
 import { describePlatformError } from '../../platform/errors'
 import { isDownloadActive } from '../downloads/downloadLabels'
+import { CloudSettings } from '../cloud/CloudSettings'
+import type { useMobileCloud } from '../cloud/useMobileCloud'
 
-export function SettingsScreen({ snapshot, appearance, onAppearanceChange, onRefresh }: {
+export function SettingsScreen({ snapshot, cloud, appearance, onAppearanceChange, onRefresh }: {
   snapshot: MobileSnapshot
+  cloud: ReturnType<typeof useMobileCloud>
   appearance: Appearance
   onAppearanceChange: (value: Appearance) => void
   onRefresh: () => void
@@ -58,6 +61,7 @@ export function SettingsScreen({ snapshot, appearance, onAppearanceChange, onRef
         {folderError && <p className="mobile-error" role="alert">{folderError}</p>}
       </section>
       <TransferSettings folder={snapshot.library.folder} busy={busy} engineReady={snapshot.downloads.engineReady} />
+      {mobilePlatform.kind === 'android' && <CloudSettings cloud={cloud} downloadBusy={busy} />}
       <section className="mobile-settings-card" aria-labelledby="tools-title">
         <h2 id="tools-title">İndirme araçları</h2>
         <dl>{snapshot.settings.tools.map((tool) => <div key={tool.name}><dt>{tool.name}</dt><dd>{tool.ready ? tool.version ?? 'Hazır' : 'Henüz hazır değil'}</dd></div>)}</dl>

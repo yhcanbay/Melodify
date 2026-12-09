@@ -326,3 +326,8 @@ Bağımlılıkları kilit dosyasından kur
 
 - Yeni MP3 dosyaları video kimliği eklenmeden gerçek başlıkla adlandırılıyor. Kaynak bağlantısı ve YouTube bilgileri ID3 içinde saklanıyor. Aynı adlı başka bir parça korunuyor, aynı kaynaklı dosya yeniden kullanılıyor. Eski `[video kimliği]` adları taramada tanınıyor.
 - Kitaplık etiketlerden başlık, sanatçı, albüm ve kaynak kimliğini alıyor. Room geçişi eski parça kimliklerini koruyor. JSON 1.0 aktarımında bilinen video kimliğine öncelik veriliyor ve eksikler seçili kitaplığa indiriliyor.
+
+**Masaüstü aktarımı · `f522e2f`**
+
+- Mobil gerçekte başlayan YouTube parçalarını Room’a kaydediyor. Ayarlar’dan mevcut Supabase hesabıyla giriş, geçmiş eşitlemesi ve bulut kitaplığını yeniden indirme kullanılabiliyor. Masaüstüyle aynı proje değişkenleri ve mevcut SQL şemaları kullanılıyor.
+- Android desteklediği dosyaları sistem onayıyla çöp kutusuna taşıyor. Seçili kitaplıktaki son yerel kopyanın kaldırılması, giriş yapılan hesabın bulut kaldırma kuyruğuna ekleniyor.

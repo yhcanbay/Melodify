@@ -3,7 +3,7 @@ import type { MobileTrack } from '../../../src/shared/mobile'
 import { MobileIcon } from './MobileIcon'
 import { TrackArtwork } from './TrackArtwork'
 
-export function TrackRow({ track, current, accessible = true, disabled, onPlay, index, total, height, action, ...rowProps }: ComponentPropsWithoutRef<'li'> & {
+export function TrackRow({ track, current, accessible = true, disabled, onPlay, index, total, height, action, options, ...rowProps }: ComponentPropsWithoutRef<'li'> & {
   track: MobileTrack
   current: boolean
   accessible?: boolean
@@ -13,6 +13,7 @@ export function TrackRow({ track, current, accessible = true, disabled, onPlay, 
   total: number
   height: number
   action?: ReactNode
+  options?: ReactNode
 }) {
   return (
     <li {...rowProps} data-track-id={track.id} data-track-index={index} data-current={current || undefined}
@@ -28,6 +29,7 @@ export function TrackRow({ track, current, accessible = true, disabled, onPlay, 
         {action === undefined && <MobileIcon name="play" />}
       </button>
       {action}
+      {options}
     </li>
   )
 }

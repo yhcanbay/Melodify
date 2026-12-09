@@ -59,3 +59,12 @@ data class PlaybackRecoveryEntity(
     val payload: String,
     val updatedAt: Long,
 )
+
+@Entity(tableName = "listening_events", indices = [Index(value = ["accountKey", "synced", "playedAt"])])
+data class ListeningEventEntity(
+    @PrimaryKey val id: String,
+    val videoUrl: String,
+    val playedAt: Long,
+    val accountKey: String?,
+    val synced: Boolean = false,
+)

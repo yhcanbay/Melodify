@@ -116,6 +116,8 @@ svg { width: 24px; height: 24px; flex-shrink: 0; }
 .mobile-track-button { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; height: 100%; padding: 4px 8px; border: 0; background: transparent; color: inherit; text-align: left; }
 .mobile-track-button:focus-visible { outline-offset: -3px; }
 .mobile-track-button > svg { width: 18px; height: 18px; color: var(--mobile-accent); }
+.mobile-track-options { flex-shrink: 0; border-color: transparent; background: transparent; }
+.mobile-track-options svg { width: 18px; height: 18px; color: var(--mobile-muted); }
 .mobile-track-button:disabled > svg { opacity: .4; }
 .mobile-track-cover { width: 36px; height: 36px; flex-shrink: 0; background: var(--mobile-surface); border-radius: 6px; }
 .mobile-track-cover svg { width: 18px; height: 18px; color: var(--mobile-muted); }
@@ -179,3 +181,6 @@ svg { width: 24px; height: 24px; flex-shrink: 0; }
 .mobile-library-folder summary { min-height: 48px; padding: 13px 4px; cursor: pointer; overflow-wrap: anywhere; font-size: .8125rem; color: var(--mobile-muted); }
 .mobile-library-folder .mobile-button-row { margin: 0 0 6px; }
 .mobile-settings-card label, .mobile-settings-card p, .mobile-settings-card dl { font-size: .8125rem; }
+.mobile-cloud-tracks { list-style: none; padding: 0; margin: 8px 0; }
+.mobile-cloud-tracks li { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--mobile-border); padding: 6px 0; overflow-wrap: anywhere; font-size: .8125rem; }
+.mobile-cloud-tracks time { color: var(--mobile-muted); }

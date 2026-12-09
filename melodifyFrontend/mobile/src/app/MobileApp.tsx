@@ -8,6 +8,7 @@ import { manageSubscriptions } from '../platform/subscriptions'
 import { initialNavigation, MOBILE_TABS, reduceNavigation } from './navigation'
 import { MobileScreen } from './MobileScreen'
 import { useMobileSnapshot } from './useMobileSnapshot'
+import { useMobileCloud } from '../features/cloud/useMobileCloud'
 
 const screenTitles = {
   library: 'Kitaplığın',
@@ -23,6 +24,7 @@ export function MobileApp() {
   const [appearance, setAppearance] = useState(readAppearance)
   const [backError, setBackError] = useState<string | null>(null)
   const { snapshot, phase, error, subscriptionError, refresh, connectionAttempt } = useMobileSnapshot(mobilePlatform)
+  const cloud = useMobileCloud(snapshot)
   const contentRef = useRef<HTMLElement>(null)
 
   const goBack = useCallback(() => {
@@ -59,8 +61,13 @@ export function MobileApp() {
 
   useEffect(() => {
     if (mobilePlatform.kind !== 'android') return
-    void mobilePlatform.settings.setBackNavigation({ enabled: navigation.overlay !== null || navigation.tab !== 'library' })
-      .catch((cause) => setBackError(describePlatformError(cause)))
+    const updateBackNavigation = () => {
+      const enabled = navigation.overlay !== null || navigation.tab !== 'library' || !!document.querySelector('dialog[open]')
+      void mobilePlatform.settings.setBackNavigation({ enabled }).catch((cause) => setBackError(describePlatformError(cause)))
+    }
+    updateBackNavigation()
+    window.addEventListener('mobile-dialog-change', updateBackNavigation)
+    return () => window.removeEventListener('mobile-dialog-change', updateBackNavigation)
   }, [navigation, connectionAttempt])
 
   const screen = navigation.overlay ?? navigation.tab
@@ -100,6 +107,7 @@ export function MobileApp() {
           <MobileScreen
             navigation={navigation}
             snapshot={snapshot}
+            cloud={cloud}
             appearance={appearance}
             onAppearanceChange={setAppearance}
             onRefresh={refresh}

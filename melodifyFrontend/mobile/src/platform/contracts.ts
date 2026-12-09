@@ -23,6 +23,7 @@ export interface LibraryBridge {
   pickFolder(): Promise<FolderSelection>
   scan(): Promise<MobileLibrarySnapshot>
   getCover(options: { trackId: string }): Promise<{ uri: string | null }>
+  trashTrack(options: { trackId: string; libraryId: string }): Promise<{ canceled: true } | { canceled: false; removedVideoId: string | null }>
   addListener(event: 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }
 

@@ -7,7 +7,12 @@ export function MobileDialog({ title, children, busy, onCancel }: { title: strin
     const dialog = dialogRef.current
     const previousFocus = document.activeElement as HTMLElement | null
     dialog?.showModal()
-    return () => { dialog?.close(); previousFocus?.focus() }
+    window.dispatchEvent(new Event('mobile-dialog-change'))
+    return () => {
+      dialog?.close()
+      window.dispatchEvent(new Event('mobile-dialog-change'))
+      previousFocus?.focus()
+    }
   }, [])
 
   return <dialog ref={dialogRef} className="mobile-dialog" aria-labelledby="mobile-dialog-title" aria-busy={busy} onCancel={(event) => { event.preventDefault(); if (!busy) onCancel() }}><h2 id="mobile-dialog-title">{title}</h2>{children}<button type="button" className="mobile-action-button" disabled={busy} onClick={onCancel}>Vazgeç</button></dialog>

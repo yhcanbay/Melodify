@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   root: fileURLToPath(new URL('./mobile', import.meta.url)),
+  envDir: fileURLToPath(new URL('./', import.meta.url)),
   publicDir: false,
   base: './',
   plugins: [react()],
