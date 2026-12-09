@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.getcapacitor.JSObject
+import com.yhcanbay.melodify.downloads.DownloadInput
 import com.yhcanbay.melodify.downloads.ToolCancellation
 import java.io.File
 import java.util.UUID
@@ -48,19 +49,44 @@ object DownloadDestination {
         return selected(context) ?: error("Klasör seçimi okunamadı.")
     }
 
-    fun save(context: Context, targetId: String, source: File, cancellation: ToolCancellation): Uri {
-        val folder = selected(context) ?: error("Önce indirme klasörünü seçin.")
-        require(folder.getString("id") == targetId && folder.getString("access") == "granted") {
-            "İndirme klasörüne erişilemiyor. Klasörü yeniden seçin."
+    data class Published(val uri: Uri, val reused: Boolean)
+
+    fun target(context: Context, targetId: String, libraryTarget: Boolean): Uri {
+        val tree = if (libraryTarget) {
+            LibraryRepository.selectedLibrary()?.takeIf { it.id == targetId && it.access == "granted" }?.treeUri
+        } else {
+            selected(context)?.takeIf { it.getString("id") == targetId && it.getString("access") == "granted" }?.getString("treeUri")
+        }?.let(Uri::parse) ?: error("Geçerli bir hedef klasör seçin.")
+        require(context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }) {
+            "Hedef klasör için okuma ve yazma izni gerekli. Klasörü yeniden seçin."
         }
-        val tree = Uri.parse(folder.getString("treeUri"))
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val duplicate = context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
-            var exists = false
-            while (it.moveToNext()) if (it.getString(0).equals(source.name, ignoreCase = true)) { exists = true; break }
-            exists
-        } ?: false
-        check(!duplicate) { "Hedefte bu isimde bir dosya zaten var; mevcut dosya değiştirilmedi." }
+        return tree
+    }
+
+    fun save(context: Context, tree: Uri, source: File, title: String, sourceUrl: String, cancellation: ToolCancellation): Published {
+        val resolver = context.contentResolver
+        val treeId = DocumentsContract.getTreeDocumentId(tree)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+        val existing = linkedMapOf<String, Pair<String, Uri>>()
+        resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val name = it.getString(0) ?: continue
+                existing[name.lowercase()] = name to DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(1))
+            }
+        } ?: error("Hedef klasör okunamadı.")
+        val stem = DownloadInput.fileStem(title)
+        val baseNames = Regex(Regex.escape(stem) + "(?:_[0-9]+)?\\.mp3", RegexOption.IGNORE_CASE)
+        val videoId = sourceUrl.substringAfter("v=")
+        for ((name, uri) in existing.values) {
+            cancellation.throwIfCanceled()
+            if (baseNames.matches(name) || LibraryRules.youtubeId(name) == videoId) {
+                val taggedUrl = runCatching { resolver.openInputStream(uri)?.use(TrackMetadata::readSource) }.getOrNull()
+                if ((taggedUrl ?: LibraryRules.youtubeId(name)?.let(DownloadInput::watchUrl)) == sourceUrl) return Published(uri, true)
+            }
+        }
+        var fileName = "$stem.mp3"
+        var suffix = 1
+        while (fileName.lowercase() in existing) fileName = "${stem}_${suffix++}.mp3"
         cancellation.throwIfCanceled()
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val pending = DocumentsContract.createDocument(context.contentResolver, root, "audio/mpeg", ".melodify-${UUID.randomUUID()}.part")
@@ -79,8 +105,9 @@ object DownloadDestination {
                 }
             } ?: error("Hedef dosya yazma için açılamadı.")
             cancellation.throwIfCanceled()
-            return DocumentsContract.renameDocument(context.contentResolver, pending, source.name)
+            val uri = DocumentsContract.renameDocument(resolver, pending, fileName)
                 ?: error("Tamamlanan dosya adlandırılamadı.")
+            return Published(uri, false)
         } catch (failure: Exception) {
             // The user's permission excludes deletion in the selected folder.
             throw IllegalStateException("Kaydetme tamamlanamadı; hedefteki yarım dosya otomatik silinmedi. ${failure.message}", failure)

@@ -25,7 +25,7 @@ export function createWebPlatform(): MobilePlatform {
     settings: {
       getSnapshot: async () => createPreviewSnapshot().settings,
       pickDownloadFolder: unavailable, importCookies: unavailable, deleteCookies: unavailable,
-      updateTools: unavailable, initializeTools: unavailable, exportLibrary: unavailable, importLibrary: unavailable,
+      updateTools: unavailable, initializeTools: unavailable, exportLibrary: unavailable, pickLibraryImport: unavailable,
       setBackNavigation: async () => {}, addListener,
     },
     readSnapshot: async () => createPreviewSnapshot(),

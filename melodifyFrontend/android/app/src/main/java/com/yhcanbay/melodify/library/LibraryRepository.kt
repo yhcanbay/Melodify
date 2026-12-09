@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.yhcanbay.melodify.data.MobileContract
 import com.yhcanbay.melodify.data.LibraryEntity
 import com.yhcanbay.melodify.data.MelodifyDatabase
 import com.yhcanbay.melodify.data.TrackEntity
@@ -52,7 +53,7 @@ object LibraryRepository {
             put("folder", current?.let(::folderJson) ?: JSONObject.NULL)
             put("scanning", scanning)
             put("error", error ?: JSONObject.NULL)
-            put("tracks", JSArray().apply { tracks.forEach { put(trackJson(it)) } })
+            put("tracks", JSArray().apply { tracks.forEach { put(MobileContract.track(it)) } })
         }
     }
 
@@ -94,6 +95,8 @@ object LibraryRepository {
 
     fun library(id: String): LibraryEntity? = MelodifyDatabase.get(appContext).melodify().library(id)
 
+    fun selectedLibrary(): LibraryEntity? = synchronized(lock) { current }
+
     private fun scanIndex(library: LibraryEntity) {
         val scanner = LibraryScanner(appContext)
         val access = scanner.access(library)
@@ -133,11 +136,4 @@ object LibraryRepository {
         put("id", library.id); put("treeUri", library.treeUri); put("name", library.name); put("access", library.access)
     }
 
-    private fun trackJson(track: TrackEntity) = JSObject().apply {
-        put("id", track.id); put("libraryId", track.libraryId); put("contentUri", track.contentUri)
-        put("fileName", track.fileName); put("relativePath", track.relativePath); put("title", track.title)
-        put("artist", track.artist ?: JSONObject.NULL); put("durationMs", track.durationMs ?: JSONObject.NULL)
-        put("youtubeId", track.youtubeId ?: JSONObject.NULL); put("access", if (track.missing) "missing" else "available")
-        put("modifiedTimeMs", track.modifiedTimeMs); put("sizeBytes", track.sizeBytes)
-    }
 }

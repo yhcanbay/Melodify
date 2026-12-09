@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.yhcanbay.melodify.data.MobileContract
 import com.yhcanbay.melodify.data.MelodifyDao
 import com.yhcanbay.melodify.data.MelodifyDatabase
 import com.yhcanbay.melodify.data.PlaybackRecoveryEntity
@@ -290,6 +291,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
 
     private fun mediaItem(track: TrackEntity): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.contentUri)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist ?: "Bilinmeyen sanatçı")
+            .setAlbumTitle(track.album).setAlbumArtist(track.albumArtist)
             .setArtworkUri(Uri.parse("content://${context.packageName}.covers/track/${track.id}"))
             .setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
 
@@ -301,7 +303,7 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
     private fun publish(persist: Boolean = true) {
         if (closed || applyingCommand) return
         if (publishedQueue !== queue) {
-            queueJson = JSArray().apply { queue.forEach { put(trackJson(it)) } }
+            queueJson = JSArray().apply { queue.forEach { put(MobileContract.track(it)) } }
             publishedQueue = queue
         }
         val position = player.currentPosition.coerceAtLeast(0)
@@ -347,13 +349,5 @@ class NativePlayback(private val context: Context, private val player: ExoPlayer
         probeStop?.let(handler::removeCallbacks)
         player.removeListener(listener)
         worker.shutdown()
-    }
-
-    private fun trackJson(track: TrackEntity) = JSObject().apply {
-        put("id", track.id); put("libraryId", track.libraryId); put("contentUri", track.contentUri)
-        put("fileName", track.fileName); put("relativePath", track.relativePath); put("title", track.title)
-        put("artist", track.artist ?: JSONObject.NULL); put("durationMs", track.durationMs ?: JSONObject.NULL)
-        put("youtubeId", track.youtubeId ?: JSONObject.NULL); put("access", if (track.missing) "missing" else "available")
-        put("modifiedTimeMs", track.modifiedTimeMs); put("sizeBytes", track.sizeBytes)
     }
 }

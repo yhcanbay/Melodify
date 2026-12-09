@@ -6,6 +6,7 @@ import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yhcanbay.melodify.library.DownloadDestination
+import com.yhcanbay.melodify.library.Mp3SourceTags
 import com.yhcanbay.melodify.data.DownloadJobStore
 import com.yhcanbay.melodify.data.MelodifyDatabase
 import java.io.File
@@ -19,6 +20,9 @@ import org.json.JSONObject
 
 // Step 1 deliberately runs one foreground operation. Persistent queue/service follows later.
 object DownloadEngine {
+    private const val INFO_PREFIX = "MELODIFY_INFO:"
+    private const val INFO_FIELDS =
+        "title,id,webpage_url,track,artist,artists,album,album_artist,album_artists,album_type,track_number,disc_number,composer,composers,creator,creators,genre,genres,channel,channel_id,channel_url,uploader,uploader_id,uploader_url,upload_date,release_date,release_year,license,language,categories,tags,thumbnail,duration,availability,view_count,like_count,comment_count"
     private data class Active(val id: String, val kind: String, val cancellation: ToolCancellation)
     private data class Job(
         val id: String, val sourceUrl: String, val targetFolderId: String,
@@ -149,12 +153,9 @@ object DownloadEngine {
         }, worker)
     }
 
-    fun enqueue(source: String, targetId: String, slowConversionProbe: Boolean = false): String {
+    fun enqueue(source: String, targetId: String, slowConversionProbe: Boolean = false, libraryTarget: Boolean = false): String {
         val url = DownloadInput.canonicalUrl(source)
-        val folder = DownloadDestination.selected(appContext)
-        require(folder != null && folder.getString("id") == targetId && folder.getString("access") == "granted") {
-            "Önce yazılabilir bir indirme klasörü seçin."
-        }
+        DownloadDestination.target(appContext, targetId, libraryTarget)
         val operation = reserve("download")
         val job = Job(operation.id, url, targetId, "Parça hazırlanıyor")
         synchronized(lock) { jobs[job.id] = job }
@@ -163,13 +164,18 @@ object DownloadEngine {
             try {
                 val work = workspace(operation.id)
                 val request = YoutubeDLRequest(url)
-                    .addOption("--no-playlist").addOption("--extract-audio")
+                    .addOption("--no-playlist").addOption("--playlist-items", "1").addOption("--extract-audio")
                     .addOption("--audio-format", "mp3").addOption("--audio-quality", "0")
                     .addOption("--embed-thumbnail").addOption("--convert-thumbnails", "jpg")
                     .addOption("--write-thumbnail").addOption("--add-metadata")
-                    .addOption("--no-overwrites").addOption("--newline")
+                    .addOption("--parse-metadata", "title:(?s)(?P<meta_title>.+)")
+                    .addOption("--parse-metadata", "%(artists,artist|)l:(?P<meta_artist>.*)")
+                    .addOption("--parse-metadata", "%(release_date,release_year,upload_date|)s:(?P<meta_date>.*)")
+                    .addOption("--postprocessor-args", "Metadata+ffmpeg_o:-id3v2_version 3")
+                    .addOption("--no-overwrites").addOption("--newline").addOption("--progress")
                     .addOption("--progress-template", "download:MELODIFY_PROGRESS:%(progress._percent_str)s")
-                    .addOption("-o", File(work, "%(title)s [%(id)s].%(ext)s").absolutePath)
+                    .addOption("--print", "after_move:$INFO_PREFIX%(.{$INFO_FIELDS})j")
+                    .addOption("-o", File(work, "audio.%(ext)s").absolutePath)
                 if (slowConversionProbe) request.addOption("--postprocessor-args", "ExtractAudio+ffmpeg_i:-re")
                 update(job) { stage = "downloading" }
                 val result = EngineRuntime.execute(appContext, request, work, operation.cancellation) { line ->
@@ -183,23 +189,50 @@ object DownloadEngine {
                 }
                 check(result.exitCode == 0) { friendlyError(result.error) }
                 operation.cancellation.throwIfCanceled()
-                val outputs = work.listFiles()?.filter { it.isFile && it.extension.equals("mp3", true) } ?: emptyList()
-                check(outputs.size == 1) { "İndirme tam olarak bir MP3 üretmedi." }
-                val output = outputs.single()
-                check(output.canonicalFile.parentFile == work.canonicalFile && output.length() > 0) { "İndirme çıktı yolu geçersiz." }
+                val json = result.output.lineSequence().filter { it.startsWith(INFO_PREFIX) }.singleOrNull()
+                    ?.removePrefix(INFO_PREFIX) ?: error("İndirilen parçanın bilgileri okunamadı.")
+                val info = JSONObject(json)
+                val webpageUrl = DownloadInput.sourceUrl(info.optString("webpage_url")) ?: url
+                check(webpageUrl == url) { "İndirilen parça kaynak bağlantısıyla eşleşmedi." }
+                val raw = File(work, "audio.mp3")
+                check(raw.canonicalFile.parentFile == work.canonicalFile && raw.isFile && raw.length() > 0) { "İndirme çıktı yolu geçersiz." }
+                val output = File(work, "tagged.mp3")
+                raw.inputStream().buffered().use { input ->
+                    output.outputStream().buffered().use { Mp3SourceTags.write(input, it, webpageUrl, json, operation.cancellation::throwIfCanceled) }
+                }
                 val validation = DownloadValidation.inspect(appContext, output, work, operation.cancellation)
                 val validatedTitle = validation.getString("title") ?: error("Doğrulanan parça başlığı eksik.")
                 val expectedHash = validation.getString("sha256") ?: error("Doğrulanan dosya hash değeri eksik.")
                 update(job) { stage = "saving"; title = validatedTitle; this.validation = validation; progress = 100.0 }
-                val uri = DownloadDestination.save(appContext, targetId, output, operation.cancellation)
-                DownloadValidation.verifySaved(appContext, uri, expectedHash)
-                update(job) { stage = "completed"; outputUri = uri.toString() }
+                val tree = DownloadDestination.target(appContext, targetId, libraryTarget)
+                val published = DownloadDestination.save(appContext, tree, output, validatedTitle, webpageUrl, operation.cancellation)
+                val saved = if (published.reused) {
+                    val existing = File(work, "existing.mp3")
+                    appContext.contentResolver.openInputStream(published.uri)?.use { input ->
+                        existing.outputStream().use { stream ->
+                            val buffer = ByteArray(65536)
+                            while (true) {
+                                operation.cancellation.throwIfCanceled()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                stream.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: error("Hedefteki mevcut parça okunamadı.")
+                    DownloadValidation.inspect(appContext, existing, work, operation.cancellation)
+                } else {
+                    DownloadValidation.verifySaved(appContext, published.uri, expectedHash)
+                    validation
+                }
+                complete(operation, job) {
+                    stage = "completed"; outputUri = published.uri.toString(); this.validation = saved
+                }
             } catch (failure: Exception) {
-                update(job) {
+                complete(operation, job) {
                     stage = if (operation.cancellation.isCanceled()) "canceled" else "failed"
                     error = if (failure is CancellationException) null else friendlyError(failure.message ?: "")
                 }
-            } finally { finish(operation) }
+            }
         }
         return job.id
     }
@@ -245,6 +278,14 @@ object DownloadEngine {
 
     private fun finish(operation: Active) {
         synchronized(lock) { if (active === operation) active = null }
+        signal()
+    }
+
+    private fun complete(operation: Active, job: Job, change: Job.() -> Unit) {
+        synchronized(lock) {
+            job.change()
+            if (active === operation) active = null
+        }
         signal()
     }
 

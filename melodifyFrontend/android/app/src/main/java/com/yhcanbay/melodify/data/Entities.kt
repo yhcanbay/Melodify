@@ -1,6 +1,7 @@
 package com.yhcanbay.melodify.data
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -35,6 +36,13 @@ data class TrackEntity(
     val modifiedTimeMs: Long,
     val sizeBytes: Long,
     val missing: Boolean,
+    val album: String? = null,
+    val albumArtist: String? = null,
+    val genre: String? = null,
+    val composer: String? = null,
+    val year: Int? = null,
+    val webpageUrl: String? = null,
+    @ColumnInfo(defaultValue = "0") val metadataVersion: Int = 0,
 )
 
 @Entity(tableName = "download_jobs", indices = [Index("updatedAt")])

@@ -321,3 +321,8 @@ Bağımlılıkları kilit dosyasından kur
 
 - Kitaplık ve Sıra aynı kapaklı parça satırını kullanıyor. Sıra satırında oynatma simgesinin yerini üç çizgili tutamaç alıyor. Ayrı sıralama kipi ve çalan parçaya gitme düğmesi kaldırıldı. Sıra her açıldığında seçili parçayı kendiliğinden görünür alana getiriyor.
 - Lint, 15 mobil davranış testi, 10.000 parçalık sıraya yeniden giriş dahil 45 arayüz kontrolü ve debug APK derlemesi geçti. Güncelleme aynı imzayla telefona kuruldu. Kitaplıktaki 149 parça ve kayıtlı sıra korundu. Telefonda 112. sıradaki seçili parçaya otomatik kaydırma ve tutamaçtan basılı sürükleme doğrulandı. Deneme sonunda önceki sıra geri yüklendi.
+
+**Masaüstü aktarımı · `6d47a15`**
+
+- Yeni MP3 dosyaları video kimliği eklenmeden gerçek başlıkla adlandırılıyor. Kaynak bağlantısı ve YouTube bilgileri ID3 içinde saklanıyor. Aynı adlı başka bir parça korunuyor, aynı kaynaklı dosya yeniden kullanılıyor. Eski `[video kimliği]` adları taramada tanınıyor.
+- Kitaplık etiketlerden başlık, sanatçı, albüm ve kaynak kimliğini alıyor. Room geçişi eski parça kimliklerini koruyor. JSON 1.0 aktarımında bilinen video kimliğine öncelik veriliyor ve eksikler seçili kitaplığa indiriliyor.

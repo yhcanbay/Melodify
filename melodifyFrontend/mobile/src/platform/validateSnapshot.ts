@@ -44,6 +44,10 @@ function tracks(value: unknown) {
     check(typeof track.contentUri === 'string' && track.contentUri.startsWith('content://'))
     check(track.id !== '' && track.libraryId !== '')
     nullableText(track.artist)
+    for (const field of ['album', 'albumArtist', 'genre', 'composer', 'webpageUrl']) {
+      if (track[field] !== undefined) nullableText(track[field])
+    }
+    if (track.year !== undefined && track.year !== null) number(track.year)
     nullableText(track.youtubeId)
     if (track.durationMs !== null) number(track.durationMs)
     choice(track.access, ['available', 'missing'])

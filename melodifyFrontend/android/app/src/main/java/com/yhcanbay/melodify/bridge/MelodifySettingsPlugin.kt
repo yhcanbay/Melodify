@@ -16,9 +16,15 @@ import com.yhcanbay.melodify.data.MobileContract
 import com.yhcanbay.melodify.downloads.EngineRuntime
 import com.yhcanbay.melodify.downloads.DownloadEngine
 import com.yhcanbay.melodify.library.DownloadDestination
+import com.yhcanbay.melodify.library.LibraryRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.Executors
 import org.json.JSONObject
+import org.json.JSONArray
 
 @CapacitorPlugin(name = "MelodifySettings")
 class MelodifySettingsPlugin : FoundationPlugin() {
@@ -144,8 +150,87 @@ class MelodifySettingsPlugin : FoundationPlugin() {
     fun updateTools(call: PluginCall) = notReady(call)
 
     @PluginMethod
-    fun exportLibrary(call: PluginCall) = notReady(call)
+    fun exportLibrary(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "melodify-library.json")
+        }
+        startActivityForResult(call, intent, "exportLibrarySelected")
+    }
+
+    @ActivityCallback
+    private fun exportLibrarySelected(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call.resolve(JSObject().put("canceled", true))
+            return
+        }
+        toolWorker.execute {
+            try {
+                require(uri.scheme == "content") { "Geçerli bir hedef dosya seçin." }
+                val library = LibraryRepository.snapshot()
+                require(!library.isNull("folder")) { "Önce kitaplık klasörünü seçin." }
+                val source = library.getJSONArray("tracks")
+                val tracks = JSONArray()
+                for (index in 0 until source.length()) {
+                    val track = source.getJSONObject(index)
+                    if (track.optString("access") != "available") continue
+                    val name = track.getString("fileName")
+                    tracks.put(JSObject().put("title", track.getString("title")).put("fileName", name)
+                        .put("extension", name.substringAfterLast('.', "").lowercase())
+                        .put("youtubeId", track.opt("youtubeId")).put("webpageUrl", track.opt("webpageUrl")))
+                }
+                val export = JSObject().put("version", "1.0").put("sourcePlatform", "android")
+                    .put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(Date())).put("tracks", tracks)
+                context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(export.toString(2)) }
+                    ?: error("Kitaplık dosyası yazılamadı.")
+                call.resolve(JSObject().put("canceled", false).put("trackCount", tracks.length()))
+            } catch (failure: Exception) {
+                call.reject(failure.message ?: "Kitaplık dışa aktarılamadı.", "EXPORT_FAILED")
+            }
+        }
+    }
 
     @PluginMethod
-    fun importLibrary(call: PluginCall) = notReady(call)
+    fun pickLibraryImport(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+        startActivityForResult(call, intent, "libraryImportSelected")
+    }
+
+    @ActivityCallback
+    private fun libraryImportSelected(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call.resolve(JSObject().put("canceled", true))
+            return
+        }
+        toolWorker.execute {
+            try {
+                require(uri.scheme == "content") { "Geçerli bir kitaplık dosyası seçin." }
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { input ->
+                    val chars = CharArray(4096)
+                    buildString {
+                        while (true) {
+                            val count = input.read(chars)
+                            if (count < 0) break
+                            require(length + count <= 4 * 1024 * 1024) { "Kitaplık dosyası çok büyük." }
+                            append(chars, 0, count)
+                        }
+                    }
+                } ?: error("Kitaplık dosyası okunamadı.")
+                call.resolve(JSObject().put("canceled", false).put("library", JSObject(json.removePrefix("\uFEFF"))))
+            } catch (failure: Exception) {
+                call.reject(failure.message ?: "Kitaplık dosyası okunamadı.", "IMPORT_FAILED")
+            }
+        }
+    }
 }

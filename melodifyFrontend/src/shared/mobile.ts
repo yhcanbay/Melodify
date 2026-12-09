@@ -1,5 +1,5 @@
 import type { Appearance } from './appearance'
-import type { ExportedLibrary, SearchResult } from './melodify'
+import type { SearchResult } from './melodify'
 
 export const MOBILE_PROTOCOL_VERSION = 1
 
@@ -24,6 +24,12 @@ export type MobileTrack = {
   relativePath: string
   title: string
   artist: string | null
+  album?: string | null
+  albumArtist?: string | null
+  genre?: string | null
+  composer?: string | null
+  year?: number | null
+  webpageUrl?: string | null
   durationMs: number | null
   youtubeId: string | null
   access: 'available' | 'missing'
@@ -163,7 +169,7 @@ export type MobilePlaylistCommand =
 export type MobileTransferResult = { canceled: true } | { canceled: false; trackCount: number }
 
 // Desktop transfer schema remains unchanged; mobile identity never becomes a Windows path.
-export type MobileImportRequest = { library: ExportedLibrary; searchMissingByTitle: boolean }
+export type MobileLibraryImportSelection = { canceled: true } | { canceled: false; library: unknown }
 
 export type MobileSearchRequest = { query: string; limit?: number }
 export type MobileSearchResponse = { results: SearchResult[] }

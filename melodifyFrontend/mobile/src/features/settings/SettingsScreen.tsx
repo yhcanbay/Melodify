@@ -57,7 +57,7 @@ export function SettingsScreen({ snapshot, appearance, onAppearanceChange, onRef
         {mobilePlatform.kind === 'android' && <div className="mobile-button-row"><button className="mobile-action-button" disabled={busy} onClick={() => { void pickFolder('library') }}>Kitaplık klasörünü değiştir</button><button className="mobile-action-button" disabled={busy} onClick={() => { void pickFolder('download') }}>İndirme klasörünü değiştir</button></div>}
         {folderError && <p className="mobile-error" role="alert">{folderError}</p>}
       </section>
-      <TransferSettings />
+      <TransferSettings folder={snapshot.library.folder} busy={busy} engineReady={snapshot.downloads.engineReady} />
       <section className="mobile-settings-card" aria-labelledby="tools-title">
         <h2 id="tools-title">İndirme araçları</h2>
         <dl>{snapshot.settings.tools.map((tool) => <div key={tool.name}><dt>{tool.name}</dt><dd>{tool.ready ? tool.version ?? 'Hazır' : 'Henüz hazır değil'}</dd></div>)}</dl>

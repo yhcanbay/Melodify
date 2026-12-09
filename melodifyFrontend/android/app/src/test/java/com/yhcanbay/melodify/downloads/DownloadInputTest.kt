@@ -1,8 +1,12 @@
 package com.yhcanbay.melodify.downloads
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.yhcanbay.melodify.library.Mp3SourceTags
+import java.io.ByteArrayOutputStream
 
 class DownloadInputTest {
     @Test
@@ -25,6 +29,7 @@ class DownloadInputTest {
         val expected = "https://www.youtube.com/watch?v=BaW_jenozKc"
         assertEquals(expected, DownloadInput.canonicalUrl("https://youtu.be/BaW_jenozKc"))
         assertEquals(expected, DownloadInput.canonicalUrl("https://m.youtube.com/watch?v=BaW_jenozKc&list=ignored"))
+        assertEquals(expected, DownloadInput.canonicalUrl("https://music.youtube.com/shorts/BaW_jenozKc"))
     }
 
     @Test
@@ -36,5 +41,27 @@ class DownloadInputTest {
             "https://www.youtube.com/watch?v=../file", "https://youtu.be/BaW_jenozKc/other",
             "https://www.youtube.com/watch?v=BaW_jenozKc&v=BaW_jenozKc",
         ).forEach { value -> assertThrows(IllegalArgumentException::class.java) { DownloadInput.canonicalUrl(value) } }
+    }
+
+    @Test
+    fun namesDownloadsFromTheTitleWithoutSplittingUnicode() {
+        assertEquals("Bir_ Şarkı", DownloadInput.fileStem(" ..Bir: Şarkı. "))
+        assertEquals("_CON", DownloadInput.fileStem("CON"))
+        assertEquals("Başlıksız parça", DownloadInput.fileStem(" ... "))
+        assertEquals("🎵".repeat(55), DownloadInput.fileStem("🎵".repeat(80)))
+    }
+
+    @Test
+    fun writesSourceFramesWithoutRewritingAudio() {
+        val audio = byteArrayOf(0xff.toByte(), 0xfb.toByte(), 1, 2, 3)
+        val input = byteArrayOf(73, 68, 51, 3, 0, 0, 0, 0, 0, 0) + audio
+        val output = ByteArrayOutputStream()
+        val url = "https://www.youtube.com/watch?v=BaW_jenozKc"
+        Mp3SourceTags.write(input.inputStream(), output, url, "{\"title\":\"Şarkı\"}") {}
+        val tagged = output.toByteArray()
+        val size = Mp3SourceTags.tagSize(tagged.copyOf(10))!!
+        assertEquals("WOAS", String(tagged, 10, 4))
+        assertTrue(String(tagged, Charsets.ISO_8859_1).contains(url))
+        assertArrayEquals(audio, tagged.copyOfRange(10 + size, tagged.size))
     }
 }

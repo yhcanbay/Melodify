@@ -26,7 +26,7 @@ export function LibraryScreen({ snapshot, currentTrackId }: { snapshot: MobileLi
   const tracks = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr')
     return needle ? orderedTracks.filter((track) =>
-      `${track.title} ${track.artist ?? ''} ${track.relativePath}`.toLocaleLowerCase('tr').includes(needle)) : orderedTracks
+      [track.title, track.artist, track.album, track.relativePath].join(' ').toLocaleLowerCase('tr').includes(needle)) : orderedTracks
   }, [orderedTracks, query])
   const busy = pending || snapshot.scanning
 
@@ -52,7 +52,7 @@ export function LibraryScreen({ snapshot, currentTrackId }: { snapshot: MobileLi
         <>
           {snapshot.folder && (
             <div className="mobile-library-filters">
-              <input id="library-query" aria-label="Kitaplıkta ara" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Parça veya sanatçı" />
+              <input id="library-query" aria-label="Kitaplıkta ara" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Parça, sanatçı, albüm" />
               <select id="library-sort" aria-label="Parçaları sırala" value={sort} onChange={(event) => setSort(event.target.value)}>
                 <option value="title">Parça adı</option><option value="modified">En yeni</option><option value="path">Klasör ve dosya</option>
               </select>

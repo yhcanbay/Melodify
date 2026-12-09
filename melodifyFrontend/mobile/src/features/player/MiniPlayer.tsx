@@ -18,7 +18,7 @@ export function MiniPlayer({ snapshot, onOpen }: { snapshot: MobilePlaybackSnaps
       <TrackArtwork className="mobile-mini-art" track={track} />
       <span>
         <strong>{track.title}</strong>
-        <small>{track.artist ?? 'Bilinmeyen sanatçı'}</small>
+        <small>{[track.artist, track.album].filter(Boolean).join(' · ') || track.fileName}</small>
       </span>
       </button>
       <button type="button" className="mobile-icon-button mobile-mini-toggle" aria-label={snapshot.isPlaying ? 'Mini oynatıcıdan duraklat' : 'Mini oynatıcıdan oynat'} disabled={pending || snapshot.restoring} onClick={() => { void dispatch({ type: snapshot.isPlaying ? 'pause' : 'play' }) }}><MobileIcon name={snapshot.isPlaying ? 'pause' : 'play'} /></button>

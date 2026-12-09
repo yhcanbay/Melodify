@@ -2,7 +2,7 @@ import type { PluginListenerHandle } from '@capacitor/core'
 import type {
   FolderSelection,
   MobileDownloadsSnapshot,
-  MobileImportRequest,
+  MobileLibraryImportSelection,
   MobileLibrarySnapshot,
   MobilePlaybackCommand,
   MobilePlaybackSnapshot,
@@ -36,7 +36,7 @@ export interface PlaybackBridge {
 export interface DownloadsBridge {
   getSnapshot(): Promise<MobileDownloadsSnapshot>
   search(options: MobileSearchRequest): Promise<MobileSearchResponse>
-  enqueue(options: { sourceUrl: string; targetFolderId: string }): Promise<{ jobId: string }>
+  enqueue(options: { sourceUrl: string; targetFolderId: string; libraryTarget?: boolean }): Promise<{ jobId: string }>
   cancel(options: { jobId: string }): Promise<void>
   cancelSearch(): Promise<void>
   playProbe(options: { jobId: string }): Promise<void>
@@ -58,7 +58,7 @@ export interface SettingsBridge {
   updateTools(): Promise<void>
   initializeTools(): Promise<void>
   exportLibrary(): Promise<MobileTransferResult>
-  importLibrary(options: MobileImportRequest): Promise<MobileTransferResult>
+  pickLibraryImport(): Promise<MobileLibraryImportSelection>
   setBackNavigation(options: { enabled: boolean }): Promise<void>
   addListener(event: 'foreground' | 'backRequested' | 'snapshotChanged', listener: () => void): Promise<PluginListenerHandle>
 }

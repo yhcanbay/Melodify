@@ -51,7 +51,7 @@ export function PlayerScreen({ snapshot }: { snapshot: MobilePlaybackSnapshot })
             <TrackArtwork className="mobile-player-art" track={track} />
             <div className="mobile-player-meta">
               <h2 title={track.title}>{track.title}</h2>
-              <p title={track.artist ?? track.fileName}>{track.artist ?? 'Bilinmeyen sanatçı'}</p>
+              <p>{[track.artist, track.album].filter(Boolean).join(' · ') || track.fileName}</p>
               {snapshot.repeat === 'once' && <p>{snapshot.repeatPass === 0 ? 'İlk çalma' : 'İkinci çalma'}</p>}
             </div>
           </div>
